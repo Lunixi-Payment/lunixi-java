@@ -20,7 +20,8 @@
        table) and sends HTTP requests. Method names such as setJurisdiction, setDefault,
        setCollectionAnchor or add trigger SpotBugs' mutable-object heuristic; returning the
        same facade keeps the shared signing transport and token cache. -->
-  <Match><Class name="com.lunixi.sdk.LunixiClient"/><Or><Method name="kyc"/><Method name="marketplace"/><Method name="paymentLinks"/><Method name="subscriptions"/></Or><Bug pattern="EI_EXPOSE_REP"/></Match>
+  <Match><Class name="com.lunixi.sdk.LunixiClient"/><Or><Method name="kyc"/><Method name="marketplace"/><Method name="sanction"/><Method name="paymentLinks"/><Method name="subscriptions"/></Or><Bug pattern="EI_EXPOSE_REP"/></Match>
+  <Match><Class name="com.lunixi.sdk.bankconnect.BankConnectClient"/><Method name="transferRecipients"/><Bug pattern="EI_EXPOSE_REP"/></Match>
   <Match><Class name="com.lunixi.sdk.subscription.SubscriptionsClient"/><Or><Method name="cards"/><Method name="features"/></Or><Bug pattern="EI_EXPOSE_REP"/></Match>
   <Match><Class name="com.lunixi.sdk.wallet.WalletClient"/><Method name="programs"/><Bug pattern="EI_EXPOSE_REP"/></Match>
   <!-- These getters return deep-unmodifiable copies: webhook data from WebhookPayloads.read
@@ -28,6 +29,7 @@
        ResponseMaps.immutableCopy rows. SpotBugs cannot infer the helper contract. -->
   <Match><Class name="com.lunixi.sdk.bankconnect.BankAccountTransactionReceived"/><Method name="data"/><Bug pattern="EI_EXPOSE_REP"/></Match>
   <Match><Class name="com.lunixi.sdk.bankconnect.BankTransferWebhookData"/><Method name="data"/><Bug pattern="EI_EXPOSE_REP"/></Match>
+  <Match><Class name="com.lunixi.sdk.bankconnect.BankPosDayClosed"/><Method name="data"/><Bug pattern="EI_EXPOSE_REP"/></Match>
   <Match><Class name="com.lunixi.sdk.insurance.InsuranceWebhookData"/><Method name="data"/><Bug pattern="EI_EXPOSE_REP"/></Match>
   <Match><Class name="com.lunixi.sdk.insurance.InsuranceLeadWebhookData"/><Method name="data"/><Bug pattern="EI_EXPOSE_REP"/></Match>
   <Match><Class name="com.lunixi.sdk.http.RoutePage"/><Method name="items"/><Bug pattern="EI_EXPOSE_REP"/></Match>

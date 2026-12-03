@@ -23,6 +23,7 @@ import com.lunixi.sdk.http.HttpResult;
 import com.lunixi.sdk.http.HttpTransport;
 import com.lunixi.sdk.internal.ApiClient;
 import com.lunixi.sdk.internal.RequestOptions;
+import com.lunixi.sdk.payment.RoutingPin;
 
 /**
  * Payment links ({@code /api/v1/payments/links}).
@@ -53,7 +54,7 @@ public final class PaymentLinksClient {
 
     static {
         Set<String> create = new HashSet<>(PaymentLinkValues.PAYMENT_LINK_SPEC_FIELDS);
-        create.add("environment");
+        create.addAll(PaymentLinkValues.PAYMENT_LINK_CREATE_ONLY_FIELDS);
         CREATE_FIELDS = Collections.unmodifiableSet(create);
     }
 
@@ -93,7 +94,8 @@ public final class PaymentLinksClient {
 
     /**
      * Same as {@link #create(CreatePaymentLinkRequest, String)} for a body map. Only
-     * {@link PaymentLinkValues#PAYMENT_LINK_SPEC_FIELDS} and {@code environment} are accepted.
+     * {@link PaymentLinkValues#PAYMENT_LINK_SPEC_FIELDS} and {@link PaymentLinkValues#PAYMENT_LINK_CREATE_ONLY_FIELDS}
+     * are accepted.
      *
      * @param body           the gateway body
      * @param idempotencyKey 8–200 printable ASCII characters
@@ -104,6 +106,7 @@ public final class PaymentLinksClient {
             throw new ConfigurationException("Payment link create needs a CreatePaymentLinkRequest or a body map.");
         }
         PaymentLinkRules.assertKeys(body.keySet(), CREATE_FIELDS, "payment link create");
+        assertCheckoutRouting(body);
         Map<String, Object> plain = plainBody(body);
         String key = PaymentLinkRules.idempotencyKey("payment link create", idempotencyKey);
         return data(api.request("POST", BASE, plain, signed().idempotencyKey(key).build()));
@@ -514,7 +517,15 @@ public final class PaymentLinksClient {
             }
         }
         PaymentLinkRules.assertKeys(changes.keySet(), UPDATE_FIELDS, "payment link update");
+        assertCheckoutRouting(changes);
         return plainBody(changes);
+    }
+
+    /** {@code checkout.routing}, when given, is a routing pin ({@code routing} is not a top-level link field). */
+    private static void assertCheckoutRouting(Map<String, ?> body) {
+        if (body.get("checkout") instanceof Map<?, ?> checkout) {
+            RoutingPin.assertField(checkout, "checkout.routing", null, null);
+        }
     }
 
     /** A copy with builder parts turned into maps and the time fields as ISO 8601; {@code null} values are kept. */

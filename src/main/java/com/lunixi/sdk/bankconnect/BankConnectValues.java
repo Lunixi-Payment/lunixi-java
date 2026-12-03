@@ -2,6 +2,7 @@ package com.lunixi.sdk.bankconnect;
 
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 /**
  * Bank account wire values and query filters ({@code /api/v1/bank-connect}, product {@code BANK_CONNECT}). The same
@@ -25,6 +26,17 @@ public final class BankConnectValues {
     public static final int BOOKED_RANGE_MAX_DAYS = 92;
     /** Longest opaque cursor. */
     public static final int CURSOR_MAX_LENGTH = 2048;
+    /** Query filters each POS account read accepts ({@link BankPosClient}; the gateway rejects any other with 400). */
+    public static final Map<String, List<String>> POS_FILTERS = Map.of(
+            "listPosAccounts", List.of("limit", "cursor", "connectionId"),
+            "listPosTerminals", List.of("limit", "cursor"),
+            "listPosTransactions", List.of("limit", "cursor", "terminalId", "from", "to", "type", "cardBrand",
+                    "minAmountMinor", "maxAmountMinor", "provisional"),
+            "listPosStatement", List.of("limit", "cursor", "terminalId", "from", "to"));
+    /** Widest {@code from} … {@code to} window of one POS transaction request, in days. */
+    public static final int POS_TRANSACTION_RANGE_MAX_DAYS = 92;
+    /** {@code cardBrand} of the POS transaction filter: 1–16 letters (VISA, MASTERCARD, TROY, AMEX). */
+    public static final Pattern POS_CARD_BRAND_PATTERN = Pattern.compile("^[A-Za-z]{1,16}$");
 
     private BankConnectValues() {
     }
@@ -106,7 +118,8 @@ public final class BankConnectValues {
     /**
      * What a bank or a connection offers ({@code capabilities}). {@code OUTGOING_TRANSFER} and {@code FX_EXCHANGE}:
      * the connection can send transfers ({@link BankConnectClient#transfers()}) and exchange currency
-     * ({@link BankConnectClient#fx()}).
+     * ({@link BankConnectClient#fx()}). {@code POS_ACQUIRING}: the bank's merchant (POS) records are read
+     * ({@link BankConnectClient#posAccounts()}); it cannot be turned off.
      */
     public static final class Capability {
         public static final String ACCOUNT_LIST = "ACCOUNT_LIST";
@@ -114,8 +127,9 @@ public final class BankConnectValues {
         public static final String TRANSACTIONS = "TRANSACTIONS";
         public static final String OUTGOING_TRANSFER = "OUTGOING_TRANSFER";
         public static final String FX_EXCHANGE = "FX_EXCHANGE";
+        public static final String POS_ACQUIRING = "POS_ACQUIRING";
         public static final List<String> ALL = List.of(ACCOUNT_LIST, BALANCE, TRANSACTIONS, OUTGOING_TRANSFER,
-                FX_EXCHANGE);
+                FX_EXCHANGE, POS_ACQUIRING);
 
         private Capability() {
         }
@@ -165,6 +179,52 @@ public final class BankConnectValues {
         }
     }
 
+    /** When a previewed transfer arrives: {@code INSTANT} (internal, same bank, FAST) or {@code BANK_HOURS} (EFT). */
+    public static final class TransferArrival {
+        public static final String INSTANT = "INSTANT";
+        public static final String BANK_HOURS = "BANK_HOURS";
+        public static final String UNKNOWN = "UNKNOWN";
+        public static final List<String> ALL = List.of(INSTANT, BANK_HOURS, UNKNOWN);
+
+        private TransferArrival() {
+        }
+    }
+
+    /** The receiving bank's FAST status in a route preview; {@code UNKNOWN} means EFT is used (safe default). */
+    public static final class FastStatus {
+        public static final String ACTIVE = "ACTIVE";
+        public static final String NOT_PARTICIPANT = "NOT_PARTICIPANT";
+        public static final String OUT_OF_SERVICE = "OUT_OF_SERVICE";
+        public static final String UNKNOWN = "UNKNOWN";
+        public static final List<String> ALL = List.of(ACTIVE, NOT_PARTICIPANT, OUT_OF_SERVICE, UNKNOWN);
+
+        private FastStatus() {
+        }
+    }
+
+    /**
+     * Machine codes in the {@code notes} of {@link BankTransferClient#preview}: why a route was chosen. A later
+     * release may add codes; keep an unknown one.
+     */
+    public static final class TransferPreviewNote {
+        public static final String OWN_ACCOUNT_INTERNAL = "own_account_internal";
+        public static final String OWN_ACCOUNT_OTHER_CONNECTION = "own_account_other_connection";
+        public static final String OWN_ACCOUNT_CURRENCY_MISMATCH = "own_account_currency_mismatch";
+        public static final String FAST_LIMIT_EXCEEDED = "fast_limit_exceeded";
+        public static final String FAST_RECEIVER_NOT_PARTICIPANT = "fast_receiver_not_participant";
+        public static final String FAST_RECEIVER_OUT_OF_SERVICE = "fast_receiver_out_of_service";
+        public static final String FAST_PARTICIPANTS_UNKNOWN = "fast_participants_unknown";
+        public static final String FAST_SENDER_IDENTITY_MISSING = "fast_sender_identity_missing";
+        public static final String EFT_LARGE_AMOUNT_DESCRIPTION_REQUIRED = "eft_large_amount_description_required";
+        public static final List<String> ALL = List.of(OWN_ACCOUNT_INTERNAL, OWN_ACCOUNT_OTHER_CONNECTION,
+                OWN_ACCOUNT_CURRENCY_MISMATCH, FAST_LIMIT_EXCEEDED, FAST_RECEIVER_NOT_PARTICIPANT,
+                FAST_RECEIVER_OUT_OF_SERVICE, FAST_PARTICIPANTS_UNKNOWN, FAST_SENDER_IDENTITY_MISSING,
+                EFT_LARGE_AMOUNT_DESCRIPTION_REQUIRED);
+
+        private TransferPreviewNote() {
+        }
+    }
+
     /** Where the transfer or exchange order was started. */
     public static final class TransferInitiatedVia {
         public static final String PANEL = "PANEL";
@@ -193,6 +253,69 @@ public final class BankConnectValues {
         public static final List<String> ALL = List.of(SOURCE, TARGET);
 
         private FxRequestedSide() {
+        }
+    }
+
+    /** Type of a POS transaction in the bank's records; the amount is positive, the direction comes from the type. */
+    public static final class PosTransactionType {
+        public static final String SALE = "SALE";
+        public static final String INSTALLMENT_SALE = "INSTALLMENT_SALE";
+        public static final String REFUND = "REFUND";
+        public static final String VOID = "VOID";
+        public static final String PREAUTH_CLOSE = "PREAUTH_CLOSE";
+        public static final String BONUS_SALE = "BONUS_SALE";
+        public static final String OTHER = "OTHER";
+        public static final List<String> ALL = List.of(SALE, INSTALLMENT_SALE, REFUND, VOID, PREAUTH_CLOSE,
+                BONUS_SALE, OTHER);
+
+        private PosTransactionType() {
+        }
+    }
+
+    /** Channel of a POS transaction: card present, e-commerce, mail/telephone order, or {@code UNKNOWN}. */
+    public static final class PosChannel {
+        public static final String CARD_PRESENT = "CARD_PRESENT";
+        public static final String ECOMMERCE = "ECOMMERCE";
+        public static final String MOTO = "MOTO";
+        public static final String UNKNOWN = "UNKNOWN";
+        public static final List<String> ALL = List.of(CARD_PRESENT, ECOMMERCE, MOTO, UNKNOWN);
+
+        private PosChannel() {
+        }
+    }
+
+    /**
+     * Source of a POS transaction row: {@code DAILY} (intraday, provisional), {@code END_OF_DAY} (the bank's final
+     * record), {@code FORWARD} (forward value date list).
+     */
+    public static final class PosTransactionSource {
+        public static final String DAILY = "DAILY";
+        public static final String END_OF_DAY = "END_OF_DAY";
+        public static final String FORWARD = "FORWARD";
+        public static final List<String> ALL = List.of(DAILY, END_OF_DAY, FORWARD);
+
+        private PosTransactionSource() {
+        }
+    }
+
+    /** POS account and terminal status. {@code MISSING}: not in the bank's latest list; the record is kept. */
+    public static final class PosRecordStatus {
+        public static final String ACTIVE = "ACTIVE";
+        public static final String MISSING = "MISSING";
+        public static final List<String> ALL = List.of(ACTIVE, MISSING);
+
+        private PosRecordStatus() {
+        }
+    }
+
+    /** End-of-day read status of one POS account day ({@link BankPosClient#getDaySummary}). */
+    public static final class PosDayStatus {
+        public static final String PENDING = "PENDING";
+        public static final String COMPLETE = "COMPLETE";
+        public static final String FAILED = "FAILED";
+        public static final List<String> ALL = List.of(PENDING, COMPLETE, FAILED);
+
+        private PosDayStatus() {
         }
     }
 }

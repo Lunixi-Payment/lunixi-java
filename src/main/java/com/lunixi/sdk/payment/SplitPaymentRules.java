@@ -19,7 +19,7 @@ import com.lunixi.sdk.exception.ConfigurationException;
  */
 final class SplitPaymentRules {
 
-    private static final List<String> CARD_LEG_ONLY_FIELDS = List.of("cardToken", "force3D",
+    private static final List<String> CARD_LEG_ONLY_FIELDS = List.of("cardToken", "card", "cardRewardSelection", "force3D",
             "installmentQuoteToken");
     private static final List<String> OWNER_SCOPES = List.of("MERCHANT_CUSTOMER");
     private static final int CARD_TOKEN_MAX_LENGTH = 256;
@@ -41,7 +41,15 @@ final class SplitPaymentRules {
     }
 
     private static void assertCardLeg(Map<?, ?> leg, String path) {
-        PaymentRules.boundedText(leg.get("cardToken"), path + ".cardToken", CARD_TOKEN_MAX_LENGTH);
+        if (leg.get("card") != null) {
+            if (leg.get("cardToken") != null || !(leg.get("card") instanceof Map<?, ?> card)
+                || !(card.get("cardNumber") instanceof String)) throw new ConfigurationException("A card leg requires either a new card or stored card token.");
+        } else PaymentRules.boundedText(leg.get("cardToken"), path + ".cardToken", CARD_TOKEN_MAX_LENGTH);
+        if (leg.get("cardRewardSelection") != null) {
+            if (!(leg.get("cardRewardSelection") instanceof Map<?, ?> reward) || !(reward.get("selectionId") instanceof String)
+                || leg.get("card") == null || Boolean.TRUE.equals(leg.get("force3D"))) throw new ConfigurationException("Invalid reward card leg.");
+            PaymentRules.positiveMinor(reward.get("amountMinor"), "cardRewardSelection.amountMinor");
+        }
         for (String block : SplitPaymentValues.SPLIT_LEG_BLOCK_FIELDS) {
             if (leg.get(block) != null) {
                 throw new ConfigurationException(path + " is a card leg and cannot carry the '" + block + "' block.");
@@ -189,12 +197,15 @@ final class SplitPaymentRules {
             threeDs |= Boolean.TRUE.equals(leg.get("force3D"));
             if (isCardLeg(leg)) {
                 assertCardLeg(leg, path);
-                if (!cardTokens.add(leg.get("cardToken"))) {
+                RoutingPin.assertField(leg, path + ".routing", PaymentMethod.CARD, null);
+                Object cardIdentity = leg.get("cardToken") != null ? leg.get("cardToken") : ((Map<?, ?>)leg.get("card")).get("cardNumber");
+                if (!cardTokens.add(cardIdentity)) {
                     throw new ConfigurationException(path + ": the same card is used in more than one leg.");
                 }
                 continue;
             }
             String provider = assertMethodLeg(leg, path);
+            RoutingPin.assertField(leg, path + ".routing", (String) leg.get("paymentMethod"), provider);
             if (!providers.add(provider)) {
                 throw new ConfigurationException(path + ": provider " + provider + " is used in more than one leg; "
                         + "one leg per provider.");

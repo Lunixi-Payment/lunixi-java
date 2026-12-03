@@ -9,8 +9,9 @@ import java.util.regex.Pattern;
 import com.lunixi.sdk.http.Route;
 
 /**
- * Transfer and exchange routes ({@code /api/v1/bank-connect}, T1–T9): the single source of method, path, body
- * fields, query fields and the {@code Idempotency-Key} rule for {@link BankTransferClient} and {@link BankFxClient}.
+ * Transfer, saved recipient and exchange routes ({@code /api/v1/bank-connect}): the single source of method, path,
+ * body fields, query fields and the {@code Idempotency-Key} rule for {@link BankTransferClient},
+ * {@link BankTransferRecipientClient} and {@link BankFxClient}.
  * The table is the Node SDK's {@code BANK_TRANSFER_ROUTES}, row for row, and the shared catalog's group of the same
  * name. Every route is signed and needs {@code bank-connect:transfer} plus a key with an IP allowlist.
  */
@@ -30,6 +31,15 @@ public final class BankTransferRoutes {
     public static final int IBAN_MAX = 42;
     /** Body fields that carry a minor-unit amount string. */
     public static final List<String> AMOUNT_FIELDS = List.of("amountMinor", "sourceAmountMinor", "targetAmountMinor");
+    /**
+     * The receiver of a transfer or a preview: exactly one of these fields (the gateway answers 400
+     * {@code receiver.exactly_one_required} otherwise).
+     */
+    public static final List<String> RECEIVER_FIELDS = List.of("receiverIban", "recipientId", "receiverAccountId");
+    /** Longest saved recipient {@code nickname} (characters). */
+    public static final int RECIPIENT_NICKNAME_MAX = 64;
+    /** Longest {@code q} of the saved recipient list (characters). */
+    public static final int RECIPIENT_SEARCH_MAX = 64;
 
     /** Every route by name, in the Node table's order. */
     public static final Map<String, Route> ROUTES;
@@ -40,9 +50,13 @@ public final class BankTransferRoutes {
     static {
         Map<String, Route> routes = new LinkedHashMap<>();
         routes.put("listTransferPurposes", Route.of("GET", BASE + "/transfer-purposes").withQuery("connectionId"));
+        routes.put("previewTransfer", Route.of("POST", BASE + "/transfers/preview")
+                .withRequired("accountId", "amountMinor")
+                .withOptional("receiverIban", "recipientId", "receiverAccountId", "currency"));
         routes.put("createTransfer", Route.of("POST", BASE + "/transfers").keyed()
-                .withRequired("accountId", "receiverIban", "receiverName", "amountMinor")
-                .withOptional("currency", "paymentPurpose", "description"));
+                .withRequired("accountId", "amountMinor")
+                .withOptional("receiverIban", "recipientId", "receiverAccountId", "receiverName", "currency",
+                        "paymentPurpose", "description", "saveRecipient"));
         routes.put("listTransfers", Route.of("GET", BASE + "/transfers")
                 .withQuery(PAGE_QUERY, "accountId", "status", "createdFrom", "createdTo"));
         routes.put("getTransfer", Route.of("GET", BASE + "/transfers/:transferId"));
@@ -54,6 +68,13 @@ public final class BankTransferRoutes {
                 .withRequired("quoteId").withOptional("description"));
         routes.put("listFxOrders", Route.of("GET", BASE + "/fx/orders").withQuery(PAGE_QUERY, "status"));
         routes.put("getFxOrder", Route.of("GET", BASE + "/fx/orders/:orderId"));
+        routes.put("listTransferRecipients", Route.of("GET", BASE + "/transfer-recipients")
+                .withQuery(PAGE_QUERY, "q"));
+        routes.put("createTransferRecipient", Route.of("POST", BASE + "/transfer-recipients")
+                .withRequired("iban", "name").withOptional("nickname"));
+        routes.put("updateTransferRecipient", Route.of("PATCH", BASE + "/transfer-recipients/:recipientId")
+                .withOptional("name", "nickname"));
+        routes.put("deleteTransferRecipient", Route.of("DELETE", BASE + "/transfer-recipients/:recipientId"));
         ROUTES = Collections.unmodifiableMap(routes);
     }
 

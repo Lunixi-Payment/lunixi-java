@@ -8,6 +8,7 @@ import java.util.Map;
 
 import com.lunixi.sdk.exception.ConfigurationException;
 import com.lunixi.sdk.payment.EnabledInstallments;
+import com.lunixi.sdk.payment.RoutingPin;
 
 /**
  * Body of {@link PaymentLinksClient#create(CreatePaymentLinkRequest, String)} ({@code POST /api/v1/payments/links}).
@@ -87,6 +88,25 @@ public final class CreatePaymentLinkRequest {
                                                     List<PaymentLinkItem> items) {
         return new CreatePaymentLinkRequest(usage, PaymentLinkValues.AmountMode.ITEMIZED, currency, title)
                 .withItems(items);
+    }
+
+    /**
+     * Pins every payment of the link to a provider and/or one of your connections, sent as {@code checkout.routing};
+     * the payment page never shows it. An update changes it with the whole {@code checkout}. The connection must be
+     * in the link's environment (otherwise 400 {@code payment.routing.pin_mismatch}, {@code details.mismatch}
+     * {@code ENVIRONMENT}). A target in maintenance or inactive does not stop the link: a {@code STRICT} pin is
+     * checked when the buyer pays.
+     *
+     * @param routing the pin
+     * @return this request
+     */
+    @SuppressWarnings("unchecked")
+    public CreatePaymentLinkRequest withRouting(RoutingPin routing) {
+        Map<String, Object> checkout = payload.get("checkout") instanceof Map<?, ?> current
+                ? new LinkedHashMap<>((Map<String, Object>) current) : new LinkedHashMap<>();
+        checkout.put("routing", RoutingPin.require(routing, "checkout.routing"));
+        payload.put("checkout", checkout);
+        return this;
     }
 
     /**
@@ -325,6 +345,9 @@ public final class CreatePaymentLinkRequest {
         if (enabledInstallments != null && !enabledInstallments.isEmpty()) {
             checkout.put("enabledInstallments", EnabledInstallments.require(enabledInstallments,
                     "checkout.enabledInstallments"));
+        }
+        if (payload.get("checkout") instanceof Map<?, ?> current && current.get("routing") != null) {
+            checkout.put("routing", current.get("routing"));
         }
         payload.put("checkout", checkout);
         return this;

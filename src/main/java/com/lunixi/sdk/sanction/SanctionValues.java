@@ -74,6 +74,126 @@ public final class SanctionValues {
         }
     }
 
+    /**
+     * Bulk screening job states: {@code DRAFT → UPLOADED → VALIDATING → VALIDATED → QUEUED → RUNNING → REPORTING →
+     * COMPLETED}, or {@code FAILED} ({@code failureCode}), {@code CANCELLED}, {@code ERASED}.
+     */
+    public static final class BatchStatus {
+        public static final String DRAFT = "DRAFT";
+        public static final String UPLOADED = "UPLOADED";
+        public static final String VALIDATING = "VALIDATING";
+        public static final String VALIDATED = "VALIDATED";
+        public static final String QUEUED = "QUEUED";
+        public static final String RUNNING = "RUNNING";
+        public static final String REPORTING = "REPORTING";
+        public static final String COMPLETED = "COMPLETED";
+        public static final String FAILED = "FAILED";
+        public static final String CANCELLED = "CANCELLED";
+        public static final String ERASED = "ERASED";
+        public static final List<String> ALL = List.of(DRAFT, UPLOADED, VALIDATING, VALIDATED, QUEUED, RUNNING,
+                REPORTING, COMPLETED, FAILED, CANCELLED, ERASED);
+
+        private BatchStatus() {
+        }
+    }
+
+    /** Bulk screening report formats; {@code PDF} takes the language from {@code lang}, then Turkish. */
+    public static final class BatchReportFormat {
+        public static final String PDF = "pdf";
+        public static final String PDF_TR = "pdf_tr";
+        public static final String PDF_EN = "pdf_en";
+        public static final String XLSX = "xlsx";
+        public static final String CSV = "csv";
+        public static final List<String> ALL = List.of(PDF, PDF_TR, PDF_EN, XLSX, CSV);
+
+        private BatchReportFormat() {
+        }
+    }
+
+    /** Bulk screening row and hit decisions ({@code decision} filter). */
+    public static final class BatchDecision {
+        public static final String BLOCK = "block";
+        public static final String REVIEW = "review";
+        public static final String ALLOW = "allow";
+        public static final List<String> ALL = List.of(BLOCK, REVIEW, ALLOW);
+
+        private BatchDecision() {
+        }
+    }
+
+    /**
+     * Why a screening's coverage is not {@code COMPLETE} ({@code coverageReasons}).
+     * {@code JURISDICTION_LISTS_UNAVAILABLE} is informational: the country risk lists could not be read, so the
+     * country was not assessed; the name result and {@code coverageStatus} are unchanged.
+     */
+    public static final class CoverageReason {
+        public static final String NO_APPLICABLE_DOMAIN = "NO_APPLICABLE_DOMAIN";
+        public static final String DOMAIN_NOT_PUBLISHED = "DOMAIN_NOT_PUBLISHED";
+        public static final String DATASET_NOT_PUBLISHED = "DATASET_NOT_PUBLISHED";
+        public static final String JURISDICTION_LISTS_UNAVAILABLE = "JURISDICTION_LISTS_UNAVAILABLE";
+        public static final List<String> ALL = List.of(NO_APPLICABLE_DOMAIN, DOMAIN_NOT_PUBLISHED,
+                DATASET_NOT_PUBLISHED, JURISDICTION_LISTS_UNAVAILABLE);
+
+        private CoverageReason() {
+        }
+    }
+
+    /**
+     * Country risk lists of name screening ({@code jurisdictionRisk}). The subject's countries ({@code country},
+     * {@code nationality}, {@code residenceCountry}, {@code registrationCountry}) are compared with each list one by
+     * one. {@code FATF_CALL_FOR_ACTION} (effect {@code REVIEW}) turns an allow into a review;
+     * {@code FATF_INCREASED_MONITORING} and {@code EU_HIGH_RISK_THIRD_COUNTRIES} (EU Delegated Regulation 2016/1675)
+     * are information only ({@code INFO}). A country never blocks on its own.
+     */
+    public static final class JurisdictionListCode {
+        public static final String FATF_CALL_FOR_ACTION = "FATF_CALL_FOR_ACTION";
+        public static final String FATF_INCREASED_MONITORING = "FATF_INCREASED_MONITORING";
+        public static final String EU_HIGH_RISK_THIRD_COUNTRIES = "EU_HIGH_RISK_THIRD_COUNTRIES";
+        public static final List<String> ALL = List.of(FATF_CALL_FOR_ACTION, FATF_INCREASED_MONITORING,
+                EU_HIGH_RISK_THIRD_COUNTRIES);
+
+        private JurisdictionListCode() {
+        }
+    }
+
+    /** Effect of a country risk match; {@code jurisdictionRisk.effect} is the strongest, {@code NONE} without one. */
+    public static final class JurisdictionRiskEffect {
+        public static final String REVIEW = "REVIEW";
+        public static final String INFO = "INFO";
+        public static final String NONE = "NONE";
+        public static final List<String> ALL = List.of(REVIEW, INFO, NONE);
+
+        private JurisdictionRiskEffect() {
+        }
+    }
+
+    /**
+     * {@code jurisdictionRisk.status}: {@code ASSESSED} (a country was compared), {@code NO_COUNTRY} (none was
+     * given), {@code UNAVAILABLE} (the lists could not be read).
+     */
+    public static final class JurisdictionRiskStatus {
+        public static final String ASSESSED = "ASSESSED";
+        public static final String NO_COUNTRY = "NO_COUNTRY";
+        public static final String UNAVAILABLE = "UNAVAILABLE";
+        public static final List<String> ALL = List.of(ASSESSED, NO_COUNTRY, UNAVAILABLE);
+
+        private JurisdictionRiskStatus() {
+        }
+    }
+
+    /**
+     * Why a website hit matched ({@code hits[].matchType}): the listed host itself ({@code EXACT_HOST}, score 100)
+     * or a subdomain of it ({@code PARENT_DOMAIN}, score 80).
+     */
+    public static final class WebsiteMatchType {
+        public static final String EXACT_HOST = "EXACT_HOST";
+        public static final String PARENT_DOMAIN = "PARENT_DOMAIN";
+        public static final List<String> ALL = List.of(EXACT_HOST, PARENT_DOMAIN);
+
+        private WebsiteMatchType() {
+        }
+    }
+
     /** {@code hitType} of a match. */
     public static final class HitType {
         public static final String EXACT = "exact";

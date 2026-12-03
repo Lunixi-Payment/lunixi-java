@@ -14,7 +14,7 @@
 | Payments | `client.payments().createIntent/get/list/capture/refund/voidPayment/getSplit/refundSplit`; payment methods (`listPaymentMethods`, `directMethodPayment`, `confirmPaymentAction`/`resendPaymentAction`), promissory notes, Para Transferi exceptions, `createSplitPayment`/`listSplitPayments`; `binInfo`, `installmentOptions`, `cardTaxonomy`, stored cards, `createMarketplaceIntent`, analytics; `client.reference()` address dictionary |
 | Payment links | `client.paymentLinks()`: create, list, read, update, pause/resume/deactivate, send, QR code, attempts, payments, three-step image upload |
 | Wallet | `client.wallet()`: programs, end users, wallets, deposits, corporate accounts, fees, transfers, withdrawals, operations, top-ups, payments, QR codes, bulk payouts |
-| Bank accounts | `client.bankConnect()`: banks, connections, accounts, balances, transactions, sync; `transfers()` and `fx()` |
+| Bank accounts | `client.bankConnect()`: banks, connections, accounts, balances, transactions, sync; `transfers()`, `transferRecipients()`, `fx()` and `posAccounts()` |
 | Sanctions | `client.sanction()`: name, wallet, account, transaction, procurement-ban and adverse-media screening, monitoring, entity intelligence, deny list |
 | Insurance | `client.insurance()`: products, reference codes, quotes, orders, premium collection and refunds, policy files, reconciliation, leads |
 | Subscriptions | `client.subscriptions()`: subscriptions, `plans()`, `customers()`, `cards()`, `invoices()`, `portal()`, `products()`, `features()`, `addons()`, `usage()` |
@@ -190,13 +190,28 @@ Money moves in two steps: `initiate…` reserves the limit, `complete…` commit
 
 `client.bankConnect()` reads your connected bank accounts (`/api/v1/bank-connect`): `listBanks`, `listConnections` / `getConnection`, `listAccounts` / `getAccount`, `listBalances`, `listTransactions` / `getTransaction` (each list with `iterate…`) and `requestSync(accountId)`. Every call is signed. Filters are checked before sending against `BankConnectValues.FILTERS`: the value sets, `limit` 1–100, at most 100 account ids, minor-unit amount strings with `minAmountMinor <= maxAmountMinor`, `bookedTo` only with `bookedFrom`, and a window of at most 92 days. Connecting a bank happens in the Lunixi dashboard only.
 
-`transfers()` sends outgoing transfers (`listPurposes`, `create`, `list` / `iterate`, `get`) and `fx()` exchanges currency between two accounts of one connection (`listRates`, `createQuote`, `createOrder`, `listOrders` / `iterateOrders`, `getOrder`). Both need the `bank-connect:transfer` scope and a key with an IP allowlist. `create` and `createOrder` check the `Idempotency-Key` you pass (8–200 printable ASCII characters) or generate a UUID v4, and a network error or a 5xx is retried with the same key; keep your own key to retry safely across processes. Bodies are checked against `BankTransferRoutes`. Webhooks: `BankConnectEvents` (`bank_account.*`, read with `BankAccountTransactionReceived.fromEvent`) and `BankTransferEvents` (`bank_transfer.*`, read with `BankTransferWebhookData.fromEvent`); these are not the payment method's `payment.bank_transfer.*` events.
+`transfers()` sends outgoing transfers (`listPurposes`, `preview`, `create`, `list` / `iterate`, `get`), `transferRecipients()` keeps your saved recipients (`list` / `iterate`, `create`, `update`, `delete`) and `fx()` exchanges currency between two accounts of one connection (`listRates`, `createQuote`, `createOrder`, `listOrders` / `iterateOrders`, `getOrder`). Both need the `bank-connect:transfer` scope and a key with an IP allowlist. `create` and `createOrder` check the `Idempotency-Key` you pass (8–200 printable ASCII characters) or generate a UUID v4, and a network error or a 5xx is retried with the same key; keep your own key to retry safely across processes. Bodies are checked against `BankTransferRoutes`: a transfer or a preview takes exactly one receiver (`receiverIban`, `recipientId` or `receiverAccountId` for your own account), `receiverName` only required with `receiverIban`. Webhooks: `BankConnectEvents` (`bank_account.*`, read with `BankAccountTransactionReceived.fromEvent`) and `BankTransferEvents` (`bank_transfer.*`, read with `BankTransferWebhookData.fromEvent`); these are not the payment method's `payment.bank_transfer.*` events.
+
+`posAccounts()` reads the bank's merchant (POS) records on connections with `POS_ACQUIRING` (`listAccounts` / `getAccount`, `listTerminals`, `listTransactions`, `listStatement`, each list with `iterate…`, `getDaySummary(posAccountId, businessDate)` and `requestSync(posAccountId)`). Transaction filters `from` / `to` are at most 92 days apart; statement `from` / `to` and `businessDate` are `YYYY-MM-DD` (`BankConnectValues.POS_FILTERS`). Webhook: `BankPosEvents` (`bank_pos.*`, read with `BankPosDayClosed.fromEvent`).
 
 ## Sanction screening
 
 `client.sanction()` screens names, crypto wallets, bank accounts, transactions, public procurement bans and adverse media, runs ongoing monitoring and reads entity intelligence and your deny list (`/api/v1/sanction/*`). These calls carry the access token only (no request signature). Bodies and filters are checked against `SanctionRoutes` (fields, nested lists, at least one of `parties` / `accounts` for a transaction, the risk domain and mode sets) before sending.
 
 Screening returns matches, not verdicts. Read a result with `SanctionClient.isClearScreening(result)`: it is clear only when nothing matched and, where coverage is reported, `coverageStatus` is `COMPLETE`. A screening that cannot run is a 503 (`ServiceUnavailableException`), and a 2xx answer whose `status` is not `success` throws; neither comes back as an empty result.
+
+Country risk: name screening also takes `nationality`, `residenceCountry` (a person) and `registrationCountry` (an organization), ISO 3166-1 alpha-2, compared only with the country risk lists and never read by name matching. The answer's `jurisdictionRisk` holds `ruleVersion`, `status` (`ASSESSED`, `NO_COUNTRY`, `UNAVAILABLE`), `subjectCountries`, `matches`, `lists`, `effect` (`REVIEW`, `INFO`, `NONE`) and `decisionRaised`. A country on the FATF call-for-action list (`FATF_CALL_FOR_ACTION`) turns an `allow` into a `review` (`REVIEW_HIGH_RISK_JURISDICTION`); the FATF increased-monitoring list (`FATF_INCREASED_MONITORING`) and the EU high-risk third countries (`EU_HIGH_RISK_THIRD_COUNTRIES`) are information only; a country never blocks. A field that does not apply to the subject type, or an invalid code, is refused with 400 `sanction.screen_name.failed` (`details.issues[].code`: `FIELD_NOT_APPLICABLE_FOR_SUBJECT_TYPE`, `NATIONALITY_INVALID`, `RESIDENCE_COUNTRY_INVALID`, `REGISTRATION_COUNTRY_INVALID`). Bulk rows and column mapping take the same three fields.
+
+```java
+Map<String, Object> result = client.sanction().screenName(Map.of("name", "Customer Name", "subjectType", "person", "nationality", "TR"));
+// result.get("jurisdictionRisk"): null on older screenings; effect SanctionValues.JurisdictionRiskEffect.*
+Map<String, Object> site = client.sanction().screenWebsite(Map.of("website", "https://www.example.com/path"), "site-check-cust-42");
+// site.get("domain"), site.get("hits") (matchType: SanctionValues.WebsiteMatchType.*), site.get("decision")
+```
+
+Website screening compares the host in canonical form with the websites on the lists: the listed host itself (`EXACT_HOST`) or a subdomain of it (`PARENT_DOMAIN`). The decision is `review` or `allow`, never a block. Webhook `sanction.monitoring.jurisdiction_risk_found`: a monitored subject's country entered the FATF call-for-action list.
+
+The name, wallet, website, account, transaction and public procurement ban screenings take an optional idempotency key, sent as the `Idempotency-Key` header (8–120 printable ASCII characters without spaces; otherwise 400 `sanction.idempotency_key.invalid`); without one no header is sent. A bulk result row read one by one may carry `jurisdictionRisk[]` (`field`, `country`, `listCode`, `listName`, `effect`, `listDate`); the row list does not.
 
 ## Insurance
 
@@ -257,3 +272,7 @@ The current source suite has **109 passing tests** covering crypto/canonical ord
 SpotBugs uses method-specific reviewed filters for read-only defensive-copy getters and the intentionally shared token-store SPI, with no blanket exclusions. OSV audits resolved test dependencies; runtime dependency/POM checks enforce the zero-dependency claim. The full clean source scan retains default Gitleaks rules, excludes only exact reviewed synthetic fixtures and proves an added credential is rejected. Inspect [verification notes](docs/verification.md).
 
 Before upgrading from 0.x, follow [the money-string migration](MIGRATION-1.0.md).
+
+### Card rewards
+
+See [Card rewards](docs/card-rewards.md) for signed balance queries, approved reward selections on direct or split payments, and allocation reporting.

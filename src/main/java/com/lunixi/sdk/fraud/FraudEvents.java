@@ -52,6 +52,12 @@ public final class FraudEvents {
      */
     public static final String REPORT_READY = "fraud.report.ready";
 
+    /**
+     * A UK APP claim obligation (receiving-firm notice, reimbursement, hard close) is due soon or overdue. The kinds
+     * are {@link UkClaimValues#DEADLINE_KINDS}.
+     */
+    public static final String UK_CLAIM_DEADLINE = "fraud.uk_claim.deadline";
+
     private static final List<String> ALL = List.of(
             FLOW_ASYNC_COMPLETED,
             FLOW_ACTION_TRIGGERED,
@@ -59,7 +65,8 @@ public final class FraudEvents {
             ALERT_TRIGGERED,
             SERVICE_DEGRADED,
             SERVICE_RECOVERED,
-            REPORT_READY);
+            REPORT_READY,
+            UK_CLAIM_DEADLINE);
 
     private FraudEvents() {
     }

@@ -22,8 +22,10 @@ import com.lunixi.sdk.internal.RequestOptions;
  * Connecting a bank and entering bank credentials happen in the Lunixi dashboard only.
  *
  * <p>Money movement lives on two sub-clients, available when the connection offers it ({@code capabilities} has
- * {@code OUTGOING_TRANSFER} / {@code FX_EXCHANGE}): {@link #transfers()} and {@link #fx()}. They need the
- * {@code bank-connect:transfer} scope and a key with an IP allowlist.
+ * {@code OUTGOING_TRANSFER} / {@code FX_EXCHANGE}): {@link #transfers()} and {@link #fx()}, with the saved recipients
+ * of transfers on {@link #transferRecipients()}. They need the {@code bank-connect:transfer} scope and a key with an
+ * IP allowlist. The bank's merchant (POS) records are on {@link #posAccounts()}, for connections with
+ * {@code POS_ACQUIRING}.
  *
  * <p>Single answers are the envelope's {@code data}; list calls return a {@link BankConnectPage}. Filters
  * ({@link BankConnectValues#FILTERS}) are checked before anything is sent: an unknown filter, a value outside its
@@ -37,6 +39,8 @@ public final class BankConnectClient {
     private final ApiClient api;
     private final BankTransferClient transfers;
     private final BankFxClient fx;
+    private final BankTransferRecipientClient transferRecipients;
+    private final BankPosClient posAccounts;
 
     /**
      * @param api the gateway client
@@ -45,6 +49,8 @@ public final class BankConnectClient {
         this.api = api;
         this.transfers = new BankTransferClient(api);
         this.fx = new BankFxClient(api);
+        this.transferRecipients = new BankTransferRecipientClient(api);
+        this.posAccounts = new BankPosClient(api);
     }
 
     /** @return outgoing transfers from a connected account ({@code bank-connect:transfer}) */
@@ -55,6 +61,16 @@ public final class BankConnectClient {
     /** @return currency exchange between two of your accounts on one connection ({@code bank-connect:transfer}) */
     public BankFxClient fx() {
         return fx;
+    }
+
+    /** @return saved transfer recipients ("my recipients"; {@code bank-connect:transfer}) */
+    public BankTransferRecipientClient transferRecipients() {
+        return transferRecipients;
+    }
+
+    /** @return the bank's merchant (POS) records, on connections with {@code POS_ACQUIRING} */
+    public BankPosClient posAccounts() {
+        return posAccounts;
     }
 
     /** @return the first page of the bank catalogue */

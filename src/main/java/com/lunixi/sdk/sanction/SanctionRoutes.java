@@ -39,7 +39,12 @@ public final class SanctionRoutes {
             "screenTransaction.parties", new NestedFields(List.of("name"),
                     List.of("role", "subjectType", "countryCode", "customerId", "dateOfBirth", "nationalId")),
             "screenTransaction.accounts", new NestedFields(List.of("accountType", "value"),
-                    List.of("role", "providerCode", "chain")));
+                    List.of("role", "providerCode", "chain")),
+            "createBatch.headlineGroups", new NestedFields(List.of("id", "listIds"), List.of("labelTr", "labelEn")),
+            "completeBatchUpload.parts", new NestedFields(List.of("partNo", "etag"), List.of()),
+            "appendBatchRows.rows", new NestedFields(List.of("name"),
+                    List.of("subjectType", "dateOfBirth", "country", "identifiers", "customerReference",
+                            "nationality", "residenceCountry", "registrationCountry")));
 
     /** Value sets by {@code route.field}, checked before sending; the sanction service refuses anything else. */
     public static final Map<String, List<String>> VALUE_SETS = Map.of(
@@ -48,7 +53,19 @@ public final class SanctionRoutes {
             "screenName.subjectType", SanctionValues.SubjectType.ALL,
             "screenWallet.mode", SanctionValues.WalletScreenMode.ALL,
             "registerMonitoring.subjectType", SanctionValues.SubjectType.ALL,
-            "registerMonitoring.riskDomainScope", SanctionValues.RiskDomain.ALL);
+            "registerMonitoring.riskDomainScope", SanctionValues.RiskDomain.ALL,
+            "createBatch.defaultSubjectType", SanctionValues.SubjectType.ALL,
+            // A row's subject type; the gateway checks it (listed for the catalog).
+            "appendBatchRows.rows.subjectType", SanctionValues.SubjectType.ALL,
+            "setBatchColumnMapping.defaultSubjectType", SanctionValues.SubjectType.ALL);
+
+    /**
+     * The bulk screening writes: they carry {@code X-Actor-Id} (the Node table's {@code actorId: true}), the person
+     * in the organization acting; required with an API key.
+     */
+    public static final java.util.Set<String> ACTOR_ROUTES = java.util.Set.of("createBatch",
+            "createBatchUploadSession", "completeBatchUpload", "appendBatchRows", "setBatchColumnMapping",
+            "submitBatch", "cancelBatch", "eraseBatch");
 
     /** Every route by name, in the Node table's order. */
     public static final Map<String, Route> ROUTES;
@@ -60,9 +77,11 @@ public final class SanctionRoutes {
         Map<String, Route> routes = new LinkedHashMap<>();
         routes.put("screenName", screening("/screening/name").withRequired("name")
                 .withOptional("subjectType", "country", "dateOfBirth", "identifiers", "riskDomains", "mode",
-                        "threshold", "customerReference"));
+                        "threshold", "customerReference", "nationality", "residenceCountry", "registrationCountry"));
         routes.put("screenWallet", screening("/screening/wallet").withRequired("walletAddress")
                 .withOptional("chain", "mode", "customerReference"));
+        routes.put("screenWebsite", screening("/screening/website").withRequired("website")
+                .withOptional("customerReference"));
         routes.put("screenAccount", screening("/screening/account").withRequired("accountValue", "accountScheme")
                 .withOptional("providerCode", "productChannel", "customerReference"));
         // Neither parties nor accounts: the sanction service holds the transaction as not screenable.
@@ -103,6 +122,31 @@ public final class SanctionRoutes {
                 .withQuery("depth", "entityIds"));
 
         routes.put("listBlacklistEntries", get("/blacklist").withQuery(PAGE_QUERY));
+
+        // Bulk screening: writes need sanction:batch_screen and X-Actor-Id (ACTOR_ROUTES), reads
+        // sanction:batch_view.
+        routes.put("listCatalog", get("/lists").withQuery("riskDomain"));
+        routes.put("createBatch", post("/batches").keyed().withRequired("name")
+                .withOptional("retentionDays", "defaultSubjectType", "listScope", "headlineGroups"));
+        routes.put("createBatchUploadSession", post("/batches/:batchId/upload-session")
+                .withRequired("fileName", "contentType", "bytes", "sha256"));
+        routes.put("completeBatchUpload", post("/batches/:batchId/upload-complete").withRequired("uploadId", "parts"));
+        routes.put("appendBatchRows", post("/batches/:batchId/rows").withRequired("chunkNo", "rows"));
+        routes.put("setBatchColumnMapping", post("/batches/:batchId/column-mapping").withRequired("mapping")
+                .withOptional("defaultSubjectType"));
+        routes.put("getBatchValidation", get("/batches/:batchId/validation"));
+        routes.put("getBatchEstimate", get("/batches/:batchId/estimate"));
+        routes.put("submitBatch", post("/batches/:batchId/submit").withRequired("confirmEstimate",
+                "estimateAmountMinor"));
+        routes.put("cancelBatch", post("/batches/:batchId/cancel").withOptional("reason"));
+        routes.put("listBatches", get("/batches").withQuery(PAGE_QUERY, "status"));
+        routes.put("getBatch", get("/batches/:batchId"));
+        routes.put("listBatchResults", get("/batches/:batchId/results").withQuery(PAGE_QUERY, "decision", "tier",
+                "group", "listId", "basis", "customerReference", "status"));
+        routes.put("getBatchResultRow", get("/batches/:batchId/results/:rowNo"));
+        routes.put("getBatchReportUrl", get("/batches/:batchId/reports/:format").withQuery("lang"));
+        routes.put("eraseBatch", Route.of("DELETE", BASE + "/batches/:batchId").withOptional("reason"));
+        routes.put("getBatchErasureCertificate", get("/batches/:batchId/erasure-certificate"));
         ROUTES = Collections.unmodifiableMap(routes);
     }
 
@@ -128,5 +172,9 @@ public final class SanctionRoutes {
 
     private static Route get(String path) {
         return Route.of("GET", BASE + path);
+    }
+
+    private static Route post(String path) {
+        return Route.of("POST", BASE + path);
     }
 }

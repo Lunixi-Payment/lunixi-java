@@ -177,7 +177,7 @@ class SanctionClientTest {
 
     @Test
     void routeTableShape() {
-        assertEquals(19, SanctionRoutes.ROUTES.size());
+        assertEquals(37, SanctionRoutes.ROUTES.size());
         assertTrue(SanctionRoutes.route("screenName").screening());
         assertFalse(SanctionRoutes.route("registerMonitoring").screening());
         assertEquals(List.of("parties", "accounts"), SanctionRoutes.route("screenTransaction").anyOf());

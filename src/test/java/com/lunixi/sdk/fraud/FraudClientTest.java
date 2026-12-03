@@ -385,6 +385,166 @@ class FraudClientTest {
         assertEquals("quarantine", decision.decisionValue().orElseThrow());
     }
 
+    // ───────────────────────────── UK APP claims ─────────────────────────────
+
+    private static Map<String, Object> ukClaim() {
+        Map<String, Object> payment = new LinkedHashMap<>();
+        payment.put("executedAt", "2026-11-23T16:02:00Z");
+        payment.put("amountMinor", "250000");
+        payment.put("scheme", "faster_payments");
+        payment.put("receivingPspCode", "040004");
+        Map<String, Object> claim = new LinkedHashMap<>();
+        claim.put("role", "sending");
+        claim.put("reportedAt", "2026-11-24T09:15:00Z");
+        claim.put("externalClaimRef", "RCMS-2026-000123");
+        claim.put("payerType", "individual");
+        claim.put("scamType", "impersonation_bank_police");
+        claim.put("payments", new ArrayList<>(List.of(payment)));
+        return claim;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> firstPayment(Map<String, Object> claim) {
+        return (Map<String, Object>) ((List<Object>) claim.get("payments")).get(0);
+    }
+
+    @Test
+    @DisplayName("ukClaims().open: X-Actor-Id ile POST eder ve zarfı açar")
+    void ukClaimsOpenPostsTheClaimWithTheActorHeader() {
+        transport.enqueue(201, "{\"success\":true,\"data\":{\"id\":\"claim_1\",\"caseId\":\"case_1\","
+                + "\"regime\":\"UK_APP_FPS\",\"claimState\":\"open\",\"channel\":\"api\",\"deadlineAlerts\":[]}}");
+
+        Map<String, Object> claim = client.fraud().ukClaims().open(ukClaim(), "analyst.7");
+
+        assertEquals("claim_1", claim.get("id"));
+        assertEquals("api", claim.get("channel"));
+        RecordingTransport.Call call = transport.onlyApiCall();
+        assertEquals(BASE_URL + "/api/v1/fraud/uk-claims", call.url);
+        assertEquals("POST", call.method);
+        assertEquals("analyst.7", call.headers.get("X-Actor-Id"));
+        assertTrue(call.body.contains("\"amountMinor\":\"250000\""), call.body);
+    }
+
+    @Test
+    @DisplayName("ukClaims().open: geçersiz actorId istekten ÖNCE reddedilir")
+    void ukClaimsOpenRequiresAValidActorIdBeforeAnyRequest() {
+        for (String actorId : new String[] {null, "", "a:b", "a b", "x".repeat(65)}) {
+            assertThrows(ConfigurationException.class, () -> client.fraud().ukClaims().open(ukClaim(), actorId),
+                    String.valueOf(actorId));
+        }
+        assertEquals(0, transport.calls().size());
+    }
+
+    @Test
+    @DisplayName("ukClaims().open: bilinmeyen alan, sayı tutar, GBP dışı ve ödeme sınırları yerelde reddedilir")
+    void ukClaimsOpenRejectsInvalidBodiesLocally() {
+        Map<String, Object> merchant = ukClaim();
+        merchant.put("merchantId", "other");
+        assertRejected(merchant, "merchantId");
+
+        Map<String, Object> tenant = ukClaim();
+        tenant.put("tenantId", "other");
+        assertRejected(tenant, "tenantId");
+
+        Map<String, Object> numeric = ukClaim();
+        firstPayment(numeric).put("amountMinor", 250000);
+        assertRejected(numeric, "minor-unit");
+
+        Map<String, Object> numericIncome = ukClaim();
+        numericIncome.put("payerAnnualIncomeGbpMinor", 4500000L);
+        assertRejected(numericIncome, "minor-unit");
+
+        Map<String, Object> euro = ukClaim();
+        euro.put("currency", "EUR");
+        assertRejected(euro, "GBP");
+
+        Map<String, Object> empty = ukClaim();
+        empty.put("payments", List.of());
+        assertRejected(empty, "1 to 200");
+
+        Map<String, Object> tooMany = ukClaim();
+        List<Object> payments = new ArrayList<>();
+        for (int i = 0; i <= 200; i++) {
+            payments.add(firstPayment(ukClaim()));
+        }
+        tooMany.put("payments", payments);
+        assertRejected(tooMany, "1 to 200");
+
+        Map<String, Object> role = ukClaim();
+        role.put("role", "payer");
+        assertRejected(role, "role");
+
+        Map<String, Object> noRole = ukClaim();
+        noRole.remove("role");
+        assertRejected(noRole, "role");
+
+        Map<String, Object> noReportedAt = ukClaim();
+        noReportedAt.remove("reportedAt");
+        assertRejected(noReportedAt, "reportedAt");
+
+        Map<String, Object> noExecutedAt = ukClaim();
+        firstPayment(noExecutedAt).remove("executedAt");
+        assertRejected(noExecutedAt, "executedAt");
+
+        Map<String, Object> noAmount = ukClaim();
+        firstPayment(noAmount).remove("amountMinor");
+        assertRejected(noAmount, "amountMinor");
+
+        Map<String, Object> unknownPaymentField = ukClaim();
+        firstPayment(unknownPaymentField).put("amount", "250000");
+        assertRejected(unknownPaymentField, "payments[0]");
+
+        Map<String, Object> staff = ukClaim();
+        staff.put("payerStaffCount", "12");
+        assertRejected(staff, "payerStaffCount");
+
+        assertEquals(0, transport.calls().size());
+    }
+
+    @Test
+    @DisplayName("ukClaims().open: 200 ödeme ve tamsayı payerStaffCount kabul edilir")
+    void ukClaimsOpenAcceptsTheUpperPaymentBound() {
+        transport.enqueue(201, "{\"success\":true,\"data\":{\"id\":\"claim_2\"}}");
+        Map<String, Object> claim = ukClaim();
+        List<Object> payments = new ArrayList<>();
+        for (int i = 0; i < 200; i++) {
+            payments.add(firstPayment(ukClaim()));
+        }
+        claim.put("payments", payments);
+        claim.put("payerStaffCount", 12);
+        claim.put("currency", "GBP");
+
+        assertEquals("claim_2", client.fraud().ukClaims().open(claim, " analyst.7 ").get("id"));
+        assertEquals("analyst.7", transport.onlyApiCall().headers.get("X-Actor-Id"));
+    }
+
+    @Test
+    @DisplayName("X-Actor-Id diğer fraud çağrılarında gönderilmez")
+    void actorHeaderIsNotSentOnOtherFraudCalls() {
+        transport.enqueue(200, "{\"status\":\"success\",\"data\":[],\"pageInfo\":{\"hasMore\":false}}");
+
+        client.fraud().decisions().list();
+
+        assertFalse(transport.onlyApiCall().headers.containsKey("X-Actor-Id"));
+    }
+
+    @Test
+    @DisplayName("UK talep değer listeleri ve fraud.uk_claim.deadline olayı")
+    void ukClaimValuesAndDeadlineEvent() {
+        assertEquals("fraud.uk_claim.deadline", FraudEvents.UK_CLAIM_DEADLINE);
+        assertTrue(FraudEvents.all().contains(FraudEvents.UK_CLAIM_DEADLINE));
+        assertEquals(List.of("receiving_notify", "reimburse", "hard_close"), UkClaimValues.DEADLINE_KINDS);
+        assertEquals(List.of("sending", "receiving"), UkClaimValues.ROLES);
+        assertFalse(UkClaimValues.CLAIM_FIELDS.contains("merchantId"));
+        assertFalse(UkClaimValues.CLAIM_FIELDS.contains("tenantId"));
+    }
+
+    private void assertRejected(Map<String, Object> claim, String fragment) {
+        ConfigurationException error = assertThrows(ConfigurationException.class,
+                () -> client.fraud().ukClaims().open(claim, "analyst.7"));
+        assertTrue(error.getMessage().contains(fragment), error.getMessage());
+    }
+
     private boolean verify(String canonical, String base64Signature) throws Exception {
         Signature verifier = Signature.getInstance("Ed25519");
         verifier.initVerify(Ed25519Signer.publicKeyFrom(keyPair.publicKeyPem()));

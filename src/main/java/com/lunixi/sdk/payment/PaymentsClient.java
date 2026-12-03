@@ -38,7 +38,15 @@ public final class PaymentsClient {
     private static final Pattern UUID = Pattern.compile(
             "(?i)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}");
     private final ApiClient api;
-    public PaymentsClient(ApiClient api) { this.api = api; }
+    private final PaymentConnectionsClient connections;
+    public PaymentsClient(ApiClient api) { this.api = api; this.connections = new PaymentConnectionsClient(api); }
+
+    /**
+     * Your provider connections, the targets of {@code routing.credentialId} ({@link RoutingPin}).
+     *
+     * @return the connections client
+     */
+    public PaymentConnectionsClient connections() { return connections; }
     /**
      * Creates a checkout intent ({@code POST /api/v1/payments/intents}) from the gateway body.
      *
@@ -54,6 +62,9 @@ public final class PaymentsClient {
      * {@code PHYSICAL}. A body without them throws {@link ConfigurationException} naming the missing paths; nothing
      * is sent then.
      *
+     * <p>Optional {@code routing} ({@link RoutingPin#toMap()}) pins the payment to a provider and/or one of your
+     * connections; it is written to the intent and the browser never sees it.
+     *
      * @param request gateway body: {@code amount} (canonical minor-unit string), {@code currency}, {@code orderId},
      *     the order details and optional fields such as {@code callbackUrl} and {@code enabledInstallments}
      * @param idempotencyKey the persisted key of this checkout attempt
@@ -64,6 +75,7 @@ public final class PaymentsClient {
         if (request == null || Money.integer(request.get("amount")) < 1 || !(request.get("orderId") instanceof String order) || order.isBlank() || !(request.get("currency") instanceof String currency)) { throw new IllegalArgumentException("Server order, positive amount and currency are required."); }
         Money.exponent(currency);
         OrderDetails.assertComplete(request, "A payment intent", true, true);
+        RoutingPin.assertField(request);
         if (request.containsKey("callbackUrl")) { httpsUrl(String.valueOf(request.get("callbackUrl"))); }
         Map<String, Object> result = Envelope.data(api.request("POST", BASE + "/intents", request, mutation(idempotencyKey)));
         String id = text(result.get("paymentId"));
@@ -83,6 +95,7 @@ public final class PaymentsClient {
     public Map<String, Object> refund(String id, String amount, String reason, String key) { positiveAmount(amount); return financial(id, "refund", amount, reason, key); }
     /** Refund the remaining balance without an amount field. */
     public Map<String, Object> refundRemaining(String id, String reason, String key) { return financial(id, "refund", null, reason, key); }
+    /** Voids an uncaptured payment; on a {@code PROCESSING} payment with an open buyer request it cancels the request and the envelope's {@code code} is a {@link PaymentPendingActionCode}. */
     public Map<String, Object> voidPayment(String id, String key) { return api.request("POST", BASE + "/" + segment(id) + "/void", null, mutation(key)); }
     public Map<String, Object> refundSplit(String id, String amount, String reason, String key) {
         if (amount == null) { throw new IllegalArgumentException("A split refund amount is required."); }
@@ -137,6 +150,18 @@ public final class PaymentsClient {
     public Map<String, Object> directMethodPayment(DirectMethodPaymentRequest request, String idempotencyKey) {
         if (request == null) { throw new ConfigurationException("A direct method payment needs a DirectMethodPaymentRequest."); }
         return directMethodPayment(request.toBody(), idempotencyKey);
+    }
+
+    /** List reward programmes without creating a payment. */
+    public Map<String, Object> listCardRewards(Map<String, Object> body) {
+        PaymentRules.positiveMinor(body.get("amount"), "amount");
+        return api.request("POST", BASE + "/direct/rewards/options", new LinkedHashMap<>(body), RequestOptions.builder().stepUp(true).build());
+    }
+
+    /** Query an expiring reward selection bound to this card and order. */
+    public Map<String, Object> queryCardRewards(Map<String, Object> body) {
+        PaymentRules.positiveMinor(body.get("amount"), "amount");
+        return api.request("POST", BASE + "/direct/rewards/query", new LinkedHashMap<>(body), RequestOptions.builder().stepUp(true).build());
     }
 
     /**
@@ -460,6 +485,7 @@ public final class PaymentsClient {
         if (copy.get("enabledInstallments") != null) {
             copy.put("enabledInstallments", EnabledInstallments.require(copy.get("enabledInstallments"), "enabledInstallments"));
         }
+        RoutingPin.assertField(copy);
         return api.request("POST", BIN + "/installments", copy, RequestOptions.none());
     }
 
@@ -562,6 +588,7 @@ public final class PaymentsClient {
     public Map<String, Object> createMarketplaceIntent(Map<String, ?> body, String idempotencyKey) {
         MarketplaceIntentRules.assertPayload(body);
         OrderDetails.assertComplete(body, "A marketplace payment intent", true, true);
+        RoutingPin.assertField(body);
         RequestOptions.Builder options = RequestOptions.builder().stepUp(true);
         if (idempotencyKey != null) { options.idempotencyKey(PaymentRules.operationKey("marketplace intent", idempotencyKey)); }
         return api.request("POST", BASE + "/marketplace/intents", new LinkedHashMap<>(body), options.build());

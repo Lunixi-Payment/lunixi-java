@@ -21,8 +21,11 @@ import org.junit.jupiter.api.Test;
 
 import com.lunixi.sdk.bankconnect.BankConnectEvents;
 import com.lunixi.sdk.bankconnect.BankConnectValues;
+import com.lunixi.sdk.bankconnect.BankPosEvents;
 import com.lunixi.sdk.bankconnect.BankTransferEvents;
 import com.lunixi.sdk.bankconnect.BankTransferRoutes;
+import com.lunixi.sdk.fraud.FraudEvents;
+import com.lunixi.sdk.fraud.UkClaimValues;
 import com.lunixi.sdk.http.Route;
 import com.lunixi.sdk.identity.IdentityRoutes;
 import com.lunixi.sdk.insurance.InsuranceEvents;
@@ -171,6 +174,17 @@ class CatalogParityTest {
                 "PaymentLinkUsage.ALL", PaymentLinkValues.Usage.ALL,
                 "PaymentLinkAmountMode.ALL", PaymentLinkValues.AmountMode.ALL,
                 "PaymentLinkCustomField.TYPES", PaymentLinkValues.CustomFieldType.ALL));
+        Map<String, List<String>> fraud = new LinkedHashMap<>();
+        fraud.put("FRAUD_EVENT_TYPES", FraudEvents.all());
+        fraud.put("UK_CLAIM_FIELDS", UkClaimValues.CLAIM_FIELDS);
+        fraud.put("UK_CLAIM_PAYMENT_FIELDS", UkClaimValues.PAYMENT_FIELDS);
+        fraud.put("UK_CLAIM_ROLES", UkClaimValues.ROLES);
+        fraud.put("UK_CLAIM_PAYER_TYPES", UkClaimValues.PAYER_TYPES);
+        fraud.put("UK_CLAIM_REPORTED_BY", UkClaimValues.REPORTED_BY);
+        fraud.put("UK_CLAIM_SCAM_TYPES", UkClaimValues.SCAM_TYPES);
+        fraud.put("UK_CLAIM_SCHEMES", UkClaimValues.SCHEMES);
+        fraud.put("UK_CLAIM_DEADLINE_KINDS", UkClaimValues.DEADLINE_KINDS);
+        expected.put("fraud", fraud);
         Map<String, List<String>> wallet = new LinkedHashMap<>();
         wallet.put("WALLET_AMOUNT_FIELDS", WalletRoutes.AMOUNT_FIELDS);
         wallet.put("WalletAccountType.ALL", WalletValues.AccountType.ALL);
@@ -198,6 +212,16 @@ class CatalogParityTest {
         bank.put("BankTransferInitiatedVia.ALL", BankConnectValues.TransferInitiatedVia.ALL);
         bank.put("BankFxOrderStatus.ALL", BankConnectValues.FxOrderStatus.ALL);
         bank.put("BankFxRequestedSide.ALL", BankConnectValues.FxRequestedSide.ALL);
+        bank.put("BankTransferArrival.ALL", BankConnectValues.TransferArrival.ALL);
+        bank.put("BankFastStatus.ALL", BankConnectValues.FastStatus.ALL);
+        bank.put("BankTransferPreviewNote.ALL", BankConnectValues.TransferPreviewNote.ALL);
+        bank.put("BANK_TRANSFER_RECEIVER_FIELDS", BankTransferRoutes.RECEIVER_FIELDS);
+        bank.put("BankTransferRoutes.RECEIVER_FIELDS", BankTransferRoutes.RECEIVER_FIELDS);
+        BankConnectValues.POS_FILTERS.forEach((route, filters) -> bank.put("BANK_POS_FILTERS." + route, filters));
+        bank.put("BANK_POS_EVENT_TYPES", BankPosEvents.ALL);
+        bank.put("BankPosEvents.ALL", BankPosEvents.ALL);
+        bank.put("BankPosTransactionType.ALL", BankConnectValues.PosTransactionType.ALL);
+        bank.put("BankPosRecordStatus.ALL", BankConnectValues.PosRecordStatus.ALL);
         expected.put("bank-connect", bank);
         Map<String, List<String>> sanction = new LinkedHashMap<>();
         SanctionRoutes.VALUE_SETS.forEach((field, values) -> sanction.put("SANCTION_VALUE_SETS." + field, values));
@@ -240,6 +264,12 @@ class CatalogParityTest {
         subscriptions.put("SUBSCRIPTION_BILLING_RULE_FIELDS", SubscriptionRoutes.BILLING_RULE_FIELDS);
         subscriptions.put("SUBSCRIPTION_EVENT_TYPES", SubscriptionEvents.ALL);
         subscriptions.put("CollectionMethod.ALL", SubscriptionValues.CollectionMethod.ALL);
+        subscriptions.put("SUBSCRIPTION_ROUTING_FIELDS", SubscriptionRoutes.ROUTING_FIELDS);
+        subscriptions.put("SUBSCRIPTION_ROUTING_BLOCK_FIELDS", SubscriptionRoutes.ROUTING_BLOCK_FIELDS);
+        subscriptions.put("SUBSCRIPTION_ROUTING_PIN_BLOCKED_FIELDS", SubscriptionRoutes.ROUTING_PIN_BLOCKED_FIELDS);
+        subscriptions.put("SubscriptionRouting.FIELDS", SubscriptionRoutes.ROUTING_FIELDS);
+        subscriptions.put("SubscriptionRouting.BLOCK_FIELDS", SubscriptionRoutes.ROUTING_BLOCK_FIELDS);
+        subscriptions.put("SubscriptionRoutingPinBlocked.FIELDS", SubscriptionRoutes.ROUTING_PIN_BLOCKED_FIELDS);
         expected.put("subscriptions", subscriptions);
         Map<String, List<String>> kyc = new LinkedHashMap<>();
         kyc.put("KYC_EVENT_TYPES", KycEvents.ALL);
@@ -277,7 +307,8 @@ class CatalogParityTest {
         expected.put("wallet", Map.of("AMOUNT_PATTERN", WalletRoutes.AMOUNT_PATTERN.pattern()));
         expected.put("bank-connect", Map.of(
                 "BANK_TRANSFER_IDEMPOTENCY_KEY_PATTERN", BankTransferRoutes.IDEMPOTENCY_KEY_PATTERN.pattern(),
-                "BANK_TRANSFER_PAYMENT_PURPOSE_PATTERN", BankTransferRoutes.PAYMENT_PURPOSE_PATTERN.pattern()));
+                "BANK_TRANSFER_PAYMENT_PURPOSE_PATTERN", BankTransferRoutes.PAYMENT_PURPOSE_PATTERN.pattern(),
+                "BANK_POS_CARD_BRAND_PATTERN", BankConnectValues.POS_CARD_BRAND_PATTERN.pattern()));
         expected.put("insurance", Map.of(
                 "INSURANCE_IDEMPOTENCY_KEY_PATTERN", InsuranceValues.IDEMPOTENCY_KEY_PATTERN.pattern()));
         int compared = 0;
@@ -345,6 +376,17 @@ class CatalogParityTest {
         marketplace.put("MarketplaceDealerType", MarketplaceValues.DealerType.class);
         marketplace.put("MarketplaceMultiSellerPolicy", MarketplaceValues.MultiSellerPolicy.class);
         expected.put("marketplace", marketplace);
+        Map<String, Class<?>> bank = new LinkedHashMap<>();
+        bank.put("BankCapability", BankConnectValues.Capability.class);
+        bank.put("BankTransferArrival", BankConnectValues.TransferArrival.class);
+        bank.put("BankFastStatus", BankConnectValues.FastStatus.class);
+        bank.put("BankTransferPreviewNote", BankConnectValues.TransferPreviewNote.class);
+        bank.put("BankPosTransactionType", BankConnectValues.PosTransactionType.class);
+        bank.put("BankPosChannel", BankConnectValues.PosChannel.class);
+        bank.put("BankPosTransactionSource", BankConnectValues.PosTransactionSource.class);
+        bank.put("BankPosRecordStatus", BankConnectValues.PosRecordStatus.class);
+        bank.put("BankPosDayStatus", BankConnectValues.PosDayStatus.class);
+        expected.put("bank-connect", bank);
         int compared = 0;
         for (Map.Entry<String, Map<String, Class<?>>> product : expected.entrySet()) {
             Map<String, Map<String, Object>> groups = section(product.getKey(), "groups");

@@ -6,6 +6,7 @@ import com.lunixi.sdk.exception.ConfigurationException;
 import com.lunixi.sdk.internal.ApiClient;
 import com.lunixi.sdk.internal.Checks;
 import com.lunixi.sdk.internal.RouteRequest;
+import com.lunixi.sdk.payment.RoutingPin;
 
 /**
  * Subscriptions ({@code /api/v1/subscriptions/*}), {@code client.subscriptions()}.
@@ -64,8 +65,14 @@ public final class SubscriptionsClient {
      * Creates a subscription ({@code POST /subscriptions}): {@code customerId}, {@code planId}, and optionally
      * {@code paymentCardId}, {@code paymentMethodId}, {@code collectionMethod}, {@code priceUpdatePolicy},
      * {@code entitlementPolicy}, {@code billingTimezone}, {@code startsAt}, {@code chargeOnCreate},
-     * {@code billingCycleAnchorOverride}, {@code skipTrial}, {@code metadata}. The {@code Idempotency-Key} is required
-     * (the argument or {@code request.idempotencyKey}; both given: they must agree) and is also sent in the body.
+     * {@code billingCycleAnchorOverride}, {@code skipTrial}, {@code metadata}, {@code routing}. The
+     * {@code Idempotency-Key} is required (the argument or {@code request.idempotencyKey}; both given: they must
+     * agree) and is also sent in the body.
+     *
+     * <p>{@code routing} (a {@link RoutingPin} or its map) is stored on the subscription and sent with every period
+     * charge and retry. These charges run without the buyer, so there is no 3D Secure step: a {@code STRICT} target
+     * that cannot charge without it answers 422 {@code payment.routing.pin_not_eligible} and the charge is not
+     * retried daily.
      *
      * @param request        the subscription
      * @param idempotencyKey the persisted key of this subscription, or {@code null} to use the request's
@@ -85,6 +92,10 @@ public final class SubscriptionsClient {
         SubscriptionChecks.booleanField(body, "skipTrial", "skipTrial");
         if (body.get("metadata") != null) {
             Checks.plainMap(body.get("metadata"), "metadata");
+        }
+        if (body.containsKey("routing")) {
+            if (body.get("routing") != null) { body.put("routing", RoutingPin.require(body.get("routing"), "routing")); }
+            RoutingPin.assertField(body);
         }
         return RouteRequest.data(routes.send("create", Map.of(), null, body, key));
     }
@@ -210,6 +221,31 @@ public final class SubscriptionsClient {
         }
         return RouteRequest.data(routes.send("changePlan", RouteRequest.params("subscriptionId", subscriptionId),
                 null, body, key));
+    }
+
+    /**
+     * Changes the routing pin of the subscription's charges ({@code POST …/subscriptions/{id}/routing}).
+     * {@code routing} {@code null} removes the pin (normal routing); {@code reason} (at most 500 characters, or
+     * {@code null}) goes to the audit trail. The block mark is cleared and an open invoice held by the old pin is
+     * charged again in the next retry round.
+     *
+     * @param subscriptionId the subscription id
+     * @param routing        the new pin, or {@code null}
+     * @param reason         the reason, or {@code null}
+     * @return the subscription ({@code data}; read its pin with {@link SubscriptionRouting#of})
+     */
+    public Map<String, Object> updateRouting(String subscriptionId, RoutingPin routing, String reason) {
+        Map<String, Object> body = new java.util.LinkedHashMap<>();
+        body.put("routing", routing == null ? null : RoutingPin.require(routing, "routing"));
+        String text = RouteRequest.optionalText(reason, "reason");
+        if (text != null && !text.isEmpty()) {
+            if (text.codePointCount(0, text.length()) > 500) {
+                throw new ConfigurationException("reason must be at most 500 characters.");
+            }
+            body.put("reason", text);
+        }
+        return RouteRequest.data(routes.sendWithNulls("updateRouting",
+                RouteRequest.params("subscriptionId", subscriptionId), body, java.util.Set.of("routing")));
     }
 
     /**

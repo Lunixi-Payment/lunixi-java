@@ -83,7 +83,7 @@ class SubscriptionsClientTest {
 
     @Test
     void theRouteTableIsBearerOnlyAndKeepsTheApiPaths() {
-        assertEquals(63, SubscriptionRoutes.ROUTES.size());
+        assertEquals(64, SubscriptionRoutes.ROUTES.size()); // + updateRouting (rota sabiti)
         SubscriptionRoutes.ROUTES.forEach((name, route) -> {
             assertFalse(route.stepUp(), name);
             assertTrue(route.path().matches("^/api/(v1|panel/v1)/subscriptions/.*"), name);
@@ -101,7 +101,7 @@ class SubscriptionsClientTest {
         assertEquals("PAST_DUE", SubscriptionValues.Status.PAST_DUE);
         assertEquals("subscription.trial_will_end", SubscriptionEvents.TRIAL_WILL_END);
         assertEquals("invoice.payment_failed", SubscriptionEvents.INVOICE_PAYMENT_FAILED);
-        assertEquals(23, SubscriptionEvents.ALL.size());
+        assertEquals(24, SubscriptionEvents.ALL.size());
         assertTrue(SubscriptionValues.isActive(Map.of("status", "PAST_DUE")));
         assertFalse(SubscriptionValues.isActive("PAUSED"));
         assertTrue(SubscriptionValues.isTerminal("CANCELED"));

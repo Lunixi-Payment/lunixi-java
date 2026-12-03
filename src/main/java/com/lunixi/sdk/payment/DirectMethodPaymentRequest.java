@@ -194,6 +194,12 @@ public final class DirectMethodPaymentRequest {
         return this;
     }
 
+    /** Attach the buyer-approved reward amount from queryCardRewards. */
+    public DirectMethodPaymentRequest withCardRewardSelection(String selectionId, String amountMinor) {
+        payload.put("cardRewardSelection", Map.of("selectionId", selectionId, "amountMinor", PaymentRules.positiveMinor(amountMinor, "amountMinor")));
+        return this;
+    }
+
     /**
      * Pre-authorization: {@code true} holds the amount and the payment becomes {@code AUTHORIZED}; take it with
      * {@code capture} or release it with {@code voidPayment}. A method whose providers do not support it is refused
@@ -282,6 +288,21 @@ public final class DirectMethodPaymentRequest {
     /** @param metadata your own data, not read for payment decisions @return this request */
     public DirectMethodPaymentRequest withMetadata(Map<String, ?> metadata) {
         return put("metadata", metadata == null ? null : new LinkedHashMap<>(metadata));
+    }
+
+    /**
+     * Pins the payment to a provider and/or one of your connections. Card: {@link RoutingPinMode#STRICT} uses only
+     * the target (422 {@code payment.routing.pin_not_eligible} when it cannot take the payment, nothing is
+     * charged); {@link RoutingPinMode#PREFER} (default) falls back to normal routing. Other methods: the block's
+     * {@code providerCode} stays strict and must equal the pin's provider code when both are given; the mode
+     * applies to the connection choice. Not for {@code BANK_TRANSFER}. A pinned payment's response carries
+     * {@code data.routing} ({@link RoutingPin#result}).
+     *
+     * @param routing the pin, or {@code null} to remove it
+     * @return this request
+     */
+    public DirectMethodPaymentRequest withRouting(RoutingPin routing) {
+        return put("routing", routing == null ? null : routing.toMap());
     }
 
     private DirectMethodPaymentRequest put(String key, Object value) {

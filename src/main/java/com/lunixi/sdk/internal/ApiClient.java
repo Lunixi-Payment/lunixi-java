@@ -247,6 +247,9 @@ public final class ApiClient {
         if (options.idempotencyKey() != null) {
             headers.put("Idempotency-Key", options.idempotencyKey());
         }
+        if (options.actorId() != null) {
+            headers.put("X-Actor-Id", options.actorId());
+        }
 
         if (options.stepUp()) {
             String date = TokenManager.timestamp();

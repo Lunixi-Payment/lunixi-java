@@ -87,9 +87,9 @@ class PaymentMethodsTest {
         assertEquals("QR_CODE", PaymentMethod.normalize(PaymentMethod.QR));
         assertEquals(List.of("mobileBilling", "wallet", "promissoryNote", "mealCard", "openBanking", "shoppingLoan",
                 "bankTransfer"), PaymentMethod.METHOD_BLOCK_FIELDS);
-        assertEquals(List.of("card", "installment", "installmentQuoteToken", "force3D"), PaymentMethod.CARD_ONLY_FIELDS);
+        assertEquals(List.of("card", "installment", "installmentQuoteToken", "force3D", "cardRewardSelection"), PaymentMethod.CARD_ONLY_FIELDS);
         assertEquals(List.of("otp", "consentAccepted", "fields"), PaymentMethod.PAYMENT_ACTION_CONFIRM_FIELDS);
-        assertEquals(27, PaymentMethod.DIRECT_METHOD_PAYMENT_FIELDS.size());
+        assertEquals(29, PaymentMethod.DIRECT_METHOD_PAYMENT_FIELDS.size());
         assertTrue(PaymentMethod.DIRECT_METHOD_PAYMENT_FIELDS.containsAll(PaymentMethod.METHOD_BLOCK_FIELDS));
         assertEquals(100, PaymentMethod.SHOPPING_LOAN_MAX_BASKET_ITEMS);
         assertEquals("9999", PaymentMethod.BANK_TRANSFER_OTHER_BANKS_CODE);
@@ -606,4 +606,16 @@ class PaymentMethodsTest {
         assertEquals(base + "/districts?provinceCode=06", calls.get(1).url);
         assertEquals(base + "/neighborhoods?districtCode=1234", calls.get(2).url);
     }
+    @Test void rewardReadsUseSignedEndpointsAndExactStrings() {
+        transport.enqueue(200, OK); transport.enqueue(200, OK);
+        Map<String, Object> body = Map.of("orderId", "rewards", "amount", "10000", "currency", "TRY");
+        client.payments().listCardRewards(body);
+        client.payments().queryCardRewards(body);
+        assertEquals(2, transport.apiCalls().size());
+        for (var call : transport.apiCalls()) assertSigned(call);
+        assertTrue(transport.apiCalls().get(0).url.endsWith("/payments/direct/rewards/options"));
+        assertTrue(transport.apiCalls().get(1).url.endsWith("/payments/direct/rewards/query"));
+        assertThrows(ConfigurationException.class, () -> client.payments().listCardRewards(Map.of("amount", 10000)));
+    }
+
 }

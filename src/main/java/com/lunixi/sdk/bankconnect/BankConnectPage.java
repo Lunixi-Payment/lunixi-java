@@ -10,10 +10,11 @@ import com.lunixi.sdk.http.Envelope;
 import com.lunixi.sdk.internal.ResponseMaps;
 
 /**
- * One page of a bank account list (banks, connections, accounts, balances, transactions, transfers, exchange
- * orders). The rows are {@code data.items}; paging is the envelope's top-level {@code pageInfo} (a copy inside
- * {@code data} is read as a fallback). These lists do not count rows. Send {@link #nextCursor()} back verbatim as the
- * {@code cursor} filter; {@link #hasMore()} is true only when a non-empty cursor came with it.
+ * One page of a bank account list (banks, connections, accounts, balances, transactions, transfers, saved
+ * recipients, exchange orders, POS accounts, terminals, POS transactions and value date lines). The rows are
+ * {@code data.items}; paging is the envelope's top-level {@code pageInfo} (a copy inside {@code data} is read as a
+ * fallback). These lists do not count rows. Send {@link #nextCursor()} back verbatim as the {@code cursor} filter;
+ * {@link #hasMore()} is true only when a non-empty cursor came with it.
  */
 public final class BankConnectPage {
 

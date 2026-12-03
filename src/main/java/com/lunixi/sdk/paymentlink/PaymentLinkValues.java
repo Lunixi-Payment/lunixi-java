@@ -165,6 +165,12 @@ public final class PaymentLinkValues {
     }
 
     /**
+     * Fields a create body may carry besides {@link #PAYMENT_LINK_SPEC_FIELDS}: {@code environment}. An update body
+     * does not take it. The routing pin of a link is {@code checkout.routing} (create and update).
+     */
+    public static final List<String> PAYMENT_LINK_CREATE_ONLY_FIELDS = List.of("environment");
+
+    /**
      * Every field of a payment-link definition, in the gateway's REST spelling. Create and update bodies carry only
      * these keys (plus {@code environment} on create, {@code expectedRowVersion} on update); the gateway rejects
      * any other key with 400.

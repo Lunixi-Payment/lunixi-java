@@ -19,6 +19,22 @@ public final class SubscriptionRoutes {
     public static final List<String> BILLING_RULE_FIELDS = List.of("frequency", "interval", "byMonthDay",
             "byWeekDay", "timezone", "lastDayOfMonthFix", "count");
 
+    /**
+     * Fields of a subscription's {@code routing} (only on a subscription with a pin): {@code requested} (the pin; a
+     * field not given is {@code null}) and {@code blocked} ({@link #ROUTING_BLOCK_FIELDS}, or {@code null}).
+     */
+    public static final List<String> ROUTING_FIELDS = List.of("requested", "blocked");
+
+    /**
+     * Fields of {@code routing.blocked}: {@code code} ({@code payment.routing.*}), {@code reason} (a
+     * {@link com.lunixi.sdk.payment.RoutingPinReason} value or {@code null}) and {@code at} (ISO 8601).
+     */
+    public static final List<String> ROUTING_BLOCK_FIELDS = List.of("code", "reason", "at");
+
+    /** Fields of the {@code subscription.routing_pin_blocked} event {@code data}. */
+    public static final List<String> ROUTING_PIN_BLOCKED_FIELDS = List.of("subscriptionId", "invoiceId", "routing",
+            "code", "reason", "blockedAt");
+
     /** The routes by operation name, in catalog order. */
     public static final Map<String, Route> ROUTES;
 
@@ -32,7 +48,7 @@ public final class SubscriptionRoutes {
                 .withRequired("customerId", "planId", "idempotencyKey")
                 .withOptional("paymentCardId", "paymentMethodId", "collectionMethod", "priceUpdatePolicy",
                         "entitlementPolicy", "billingTimezone", "startsAt", "chargeOnCreate",
-                        "billingCycleAnchorOverride", "skipTrial", "metadata"));
+                        "billingCycleAnchorOverride", "skipTrial", "metadata", "routing"));
         routes.put("get", get("/subscriptions/:subscriptionId"));
         routes.put("list", get("/subscriptions").withQuery(List.of("customerId", "status"),
                 CURSOR_QUERY.toArray(String[]::new)));
@@ -43,6 +59,9 @@ public final class SubscriptionRoutes {
         routes.put("resume", post("/subscriptions/:subscriptionId/resume"));
         routes.put("changePlan", post("/subscriptions/:subscriptionId/change-plan").optionalKey()
                 .withRequired("newPlanId").withOptional("behavior", "reason", "idempotencyKey"));
+        // routing null removes the pin; the key is required (an empty body is 400).
+        routes.put("updateRouting", post("/subscriptions/:subscriptionId/routing").withRequired("routing")
+                .withOptional("reason"));
         routes.put("auditLogs", get("/subscriptions/:subscriptionId/audit-logs").withQuery("limit", "pageToken"));
 
         routes.put("plans.create", post("/plans").optionalKey()

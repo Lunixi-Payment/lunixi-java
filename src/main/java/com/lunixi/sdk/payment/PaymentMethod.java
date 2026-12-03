@@ -57,13 +57,13 @@ public final class PaymentMethod {
 
     /** Fields that belong to a card payment only ({@code paymentMethod: CARD}). */
     public static final List<String> CARD_ONLY_FIELDS = List.of("card", "installment", "installmentQuoteToken",
-            "force3D");
+            "force3D", "cardRewardSelection");
 
     /** Body fields of {@code POST /payments/direct/payment}: order, card and option fields plus the method blocks. */
     public static final List<String> DIRECT_METHOD_PAYMENT_FIELDS = List.of(
             "paymentMethod", "amount", "currency", "orderId", "paymentChannel", "paymentGroup", "callbackUrl",
             "locale", "description", "customerId", "preauth", "buyer", "shippingAddress", "billingAddress",
-            "basketItems", "card", "installment", "installmentQuoteToken", "force3D", "metadata",
+            "basketItems", "card", "installment", "installmentQuoteToken", "force3D", "cardRewardSelection", "routing", "metadata",
             "mobileBilling", "wallet", "promissoryNote", "mealCard", "openBanking", "shoppingLoan", "bankTransfer");
 
     /**

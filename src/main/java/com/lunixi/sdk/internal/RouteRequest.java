@@ -105,6 +105,22 @@ public final class RouteRequest {
     }
 
     /**
+     * Same as {@link #send(String, Map, Map, Map, String)}, but the body fields named in {@code nullFields} are sent
+     * as an explicit JSON {@code null} when given as {@code null} (other {@code null} fields are left out); a
+     * required one is then present.
+     *
+     * @param name       the route name in the table
+     * @param params     the path parameters
+     * @param body       the body
+     * @param nullFields the fields sent as {@code null}
+     * @return the decoded envelope
+     */
+    public Map<String, Object> sendWithNulls(String name, Map<String, String> params, Map<String, ?> body,
+                                             Set<String> nullFields) {
+        return exchange(name, params, null, body, null, nullFields).envelope();
+    }
+
+    /**
      * Same as {@link #send(String, Map, Map, Map, String)}, but also returns the HTTP status of the {@code 2xx}
      * answer.
      *
@@ -117,6 +133,11 @@ public final class RouteRequest {
      */
     public ApiClient.Exchange exchange(String name, Map<String, String> params, Map<String, ?> query,
                                        Map<String, ?> body, String idempotencyKey) {
+        return exchange(name, params, query, body, idempotencyKey, Set.of());
+    }
+
+    private ApiClient.Exchange exchange(String name, Map<String, String> params, Map<String, ?> query,
+                                        Map<String, ?> body, String idempotencyKey, Set<String> nullFields) {
         Route route = routes.get(name);
         if (route == null) {
             throw new IllegalArgumentException("Unknown route " + name + ".");
@@ -124,7 +145,7 @@ public final class RouteRequest {
         String path = route.fill(params);
         String key = checkIdempotencyKey(name, route.keyRule(), idempotencyKey);
         Map<String, Object> filters = query == null ? null : pickQuery(name, route, query);
-        Map<String, Object> payload = buildBody(name, route, body);
+        Map<String, Object> payload = buildBody(name, route, body, nullFields);
         boolean money = MONEY_CONTRACT.matcher(route.path()).matches();
         if (money) {
             checkWireMoney(payload);
@@ -151,11 +172,23 @@ public final class RouteRequest {
         return exchange;
     }
 
-    private static Map<String, Object> buildBody(String name, Route route, Map<String, ?> body) {
+    private static Map<String, Object> buildBody(String name, Route route, Map<String, ?> body,
+                                                 Set<String> nullFields) {
         if (route.hasFieldList() || route.free()) {
             Map<String, Object> plain = Checks.plainMap(body == null ? Map.of() : body, name + " body");
+            List<String> explicitNull = new ArrayList<>();
+            for (String field : nullFields) {
+                if (body != null && body.containsKey(field) && body.get(field) == null) {
+                    explicitNull.add(field);
+                }
+            }
             if (route.hasFieldList()) {
-                fields(name, plain, route.required(), route.bodyFields());
+                List<String> required = new ArrayList<>(route.required());
+                required.removeAll(explicitNull);
+                fields(name, plain, required, route.bodyFields());
+            }
+            for (String field : explicitNull) {
+                plain.put(field, null);
             }
             return route.optionalBody() && plain.isEmpty() ? null : plain;
         }

@@ -263,6 +263,11 @@ final class PaymentRules {
                         + "'amount' (minor units, the basket total without the installment fee).");
             }
         }
+        if (payload.containsKey("cardRewardSelection")) {
+            if (!(payload.get("cardRewardSelection") instanceof Map<?, ?> selection) || !(selection.get("selectionId") instanceof String))
+                throw new ConfigurationException("Invalid reward selection.");
+            positiveMinor(selection.get("amountMinor"), "cardRewardSelection.amountMinor");
+        }
         List<String> unknown = new ArrayList<>();
         for (Object key : payload.keySet()) {
             if (key == null || !PaymentMethod.DIRECT_METHOD_PAYMENT_FIELDS.contains(key)) {
@@ -327,6 +332,7 @@ final class PaymentRules {
         if (given(payload.get("callbackUrl"))) {
             httpsUrl(payload.get("callbackUrl"), "callbackUrl");
         }
+        RoutingPin.assertField(payload, "routing", method, card ? null : blockMap.get("providerCode"));
     }
 
     /** {@code providerCode} (pattern; none for BANK_TRANSFER) and the structure of the other fields of a raw block. */

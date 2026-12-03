@@ -25,6 +25,12 @@ import com.lunixi.sdk.internal.RequestOptions;
  * events().recordBatch(…)      POST /api/v1/fraud/events/transactions/batch
  * </pre>
  *
+ * <p>and {@link #ukClaims()} records UK APP reimbursement claims:
+ *
+ * <pre>
+ * ukClaims().open(…, actorId)  POST /api/v1/fraud/uk-claims
+ * </pre>
+ *
  * <h2>What this surface is, and is not</h2>
  * These are the calls the platform documents for machine callers. The console's
  * own routes — rule editing, flow administration, case queues, analytics — are
@@ -53,11 +59,13 @@ public final class FraudClient {
     private final ApiClient api;
     private final FraudEventsClient events;
     private final FraudDecisionsClient decisions;
+    private final FraudUkClaimsClient ukClaims;
 
     public FraudClient(ApiClient api) {
         this.api = api;
         this.events = new FraudEventsClient(api, BASE_PATH);
         this.decisions = new FraudDecisionsClient(api, BASE_PATH);
+        this.ukClaims = new FraudUkClaimsClient(api, BASE_PATH);
     }
 
     /**
@@ -88,5 +96,10 @@ public final class FraudClient {
     /** @return the decision record client */
     public FraudDecisionsClient decisions() {
         return decisions;
+    }
+
+    /** @return the UK APP reimbursement claim client */
+    public FraudUkClaimsClient ukClaims() {
+        return ukClaims;
     }
 }

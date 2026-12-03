@@ -1,16 +1,29 @@
 package com.lunixi.sdk.sanction;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import com.lunixi.sdk.exception.ConfigurationException;
 import com.lunixi.sdk.exception.LunixiApiException;
 import com.lunixi.sdk.http.Envelope;
+import com.lunixi.sdk.http.HttpResult;
+import com.lunixi.sdk.http.HttpTransport;
 import com.lunixi.sdk.http.Route;
 import com.lunixi.sdk.internal.ApiClient;
 import com.lunixi.sdk.internal.Checks;
@@ -42,13 +55,39 @@ public final class SanctionClient {
     private static final Set<String> BLOCKING_DECISIONS = Set.of("block", "blocked", "reject", "rejected", "review",
             "hit", "escalate");
 
+    private static final Pattern ACTOR_ID = Pattern.compile("^[A-Za-z0-9._@+-]{1,64}$");
+    private static final Pattern BATCH_KEY = Pattern.compile("^[\\x21-\\x7E]{8,160}$");
+    /**
+     * The optional Idempotency-Key of a screening (name, wallet, website, account, transaction, public procurement ban); the
+     * gateway answers 400 {@code sanction.idempotency_key.invalid} otherwise.
+     */
+    private static final Pattern SCREENING_KEY = Pattern.compile("^[\\x21-\\x7E]{8,120}$");
+    private static final Pattern MINOR = Pattern.compile("^(0|[1-9][0-9]*)$");
+    private static final Pattern STORAGE_ERROR_CODE = Pattern.compile("<Code>([A-Za-z0-9.]{1,64})</Code>");
+    private static final Map<String, String> BATCH_FILE_TYPES = Map.of(".csv", "text/csv", ".xlsx",
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+
     private final ApiClient api;
+    private final HttpTransport storage;
+    private final Duration storageTimeout;
 
     /**
      * @param api the gateway client
      */
     public SanctionClient(ApiClient api) {
+        this(api, null, Duration.ofSeconds(30));
+    }
+
+    /**
+     * @param api            the gateway client
+     * @param storage        the transport of the bulk screening file part PUTs to the storage host (normally the
+     *                       configured transport), or {@code null} when files are not uploaded
+     * @param storageTimeout the timeout of each PUT
+     */
+    public SanctionClient(ApiClient api, HttpTransport storage, Duration storageTimeout) {
         this.api = api;
+        this.storage = storage;
+        this.storageTimeout = storageTimeout;
     }
 
     // ── Screening ─────────────────────────────────────────────────────────────────────────────────────────────
@@ -59,11 +98,25 @@ public final class SanctionClient {
      * @param request {@code name}; optional {@code subjectType} ({@link SanctionValues.SubjectType}),
      *                {@code country}, {@code dateOfBirth}, {@code identifiers} ({@code [{type, value}]}),
      *                {@code riskDomains} ({@link SanctionValues.RiskDomain}), {@code mode}
-     *                ({@link SanctionValues.ScreenMode}), {@code threshold}, {@code customerReference}
+     *                ({@link SanctionValues.ScreenMode}), {@code threshold}, {@code customerReference},
+     *                {@code nationality}, {@code residenceCountry}, {@code registrationCountry}. The last three
+     *                (ISO 3166-1 alpha-2; nationality and residence for a person, registration for an organization)
+     *                are read only by the country risk lists, never by name matching; the answer's
+     *                {@code jurisdictionRisk} reports them. A field that does not apply to the subject type is refused with 400 {@code sanction.screen_name.failed},
+     *                details.issues[].code {@code FIELD_NOT_APPLICABLE_FOR_SUBJECT_TYPE}. A country on the FATF call-for-action list turns
+     *                an allow into a review ({@code REVIEW_HIGH_RISK_JURISDICTION}); a country never blocks.
      * @return the screening ({@code data})
      */
     public Map<String, Object> screenName(Map<String, ?> request) {
         return screening("screenName", request);
+    }
+
+    /**
+     * {@link #screenName(Map)} with an {@code Idempotency-Key} header (8–120 printable ASCII characters without spaces;
+     * {@code null} sends none).
+     */
+    public Map<String, Object> screenName(Map<String, ?> request, String idempotencyKey) {
+        return unwrapScreening(invokeAs("screenName", Map.of(), null, request, null, idempotencyKey));
     }
 
     /** Screens a crypto wallet address, an exact match against the listed addresses ({@code POST /screening/wallet}). */
@@ -71,14 +124,61 @@ public final class SanctionClient {
         return screening("screenWallet", request);
     }
 
+    /**
+     * {@link #screenWallet(Map)} with an {@code Idempotency-Key} header (8–120 printable ASCII characters without spaces;
+     * {@code null} sends none).
+     */
+    public Map<String, Object> screenWallet(Map<String, ?> request, String idempotencyKey) {
+        return unwrapScreening(invokeAs("screenWallet", Map.of(), null, request, null, idempotencyKey));
+    }
+
+    /**
+     * Screens a website or host against the websites of the active list publication
+     * ({@code POST /screening/website}). The host is compared in canonical form (lower case, punycode, no
+     * {@code www.}, port or path): a hit is the listed host itself ({@code EXACT_HOST}) or a subdomain of it
+     * ({@code PARENT_DOMAIN}).
+     *
+     * @param request {@code website} (a URL or host, at most 2048 characters); optional {@code customerReference}
+     * @return the screening ({@code data}): {@code screeningRequestId}, {@code website}, {@code domain},
+     *         {@code matched}, {@code riskScore}, {@code decision} ({@code review} or {@code allow}, never a block),
+     *         {@code hits} and the publication evidence
+     */
+    public Map<String, Object> screenWebsite(Map<String, ?> request) {
+        return screening("screenWebsite", request);
+    }
+
+    /**
+     * {@link #screenWebsite(Map)} with an {@code Idempotency-Key} header (8–120 printable ASCII characters without spaces;
+     * {@code null} sends none).
+     */
+    public Map<String, Object> screenWebsite(Map<String, ?> request, String idempotencyKey) {
+        return unwrapScreening(invokeAs("screenWebsite", Map.of(), null, request, null, idempotencyKey));
+    }
+
     /** Screens a bank account / IBAN against your own deny list and account risk data ({@code POST /screening/account}). */
     public Map<String, Object> screenAccount(Map<String, ?> request) {
         return screening("screenAccount", request);
     }
 
+    /**
+     * {@link #screenAccount(Map)} with an {@code Idempotency-Key} header (8–120 printable ASCII characters without spaces;
+     * {@code null} sends none).
+     */
+    public Map<String, Object> screenAccount(Map<String, ?> request, String idempotencyKey) {
+        return unwrapScreening(invokeAs("screenAccount", Map.of(), null, request, null, idempotencyKey));
+    }
+
     /** Screens every party and account of a transaction against one list publication ({@code parties} or {@code accounts}). */
     public Map<String, Object> screenTransaction(Map<String, ?> request) {
         return screening("screenTransaction", request);
+    }
+
+    /**
+     * {@link #screenTransaction(Map)} with an {@code Idempotency-Key} header (8–120 printable ASCII characters without
+     * spaces; {@code null} sends none).
+     */
+    public Map<String, Object> screenTransaction(Map<String, ?> request, String idempotencyKey) {
+        return unwrapScreening(invokeAs("screenTransaction", Map.of(), null, request, null, idempotencyKey));
     }
 
     /**
@@ -88,6 +188,14 @@ public final class SanctionClient {
      */
     public Map<String, Object> screenPublicProcurementBan(Map<String, ?> request) {
         return screening("screenPublicProcurementBan", request);
+    }
+
+    /**
+     * {@link #screenPublicProcurementBan(Map)} with an {@code Idempotency-Key} header (8–120 printable ASCII characters without spaces;
+     * {@code null} sends none).
+     */
+    public Map<String, Object> screenPublicProcurementBan(Map<String, ?> request, String idempotencyKey) {
+        return unwrapScreening(invokeAs("screenPublicProcurementBan", Map.of(), null, request, null, idempotencyKey));
     }
 
     /** Screens adverse media. Runs only when your adverse-media policy is enabled. */
@@ -289,6 +397,218 @@ public final class SanctionClient {
                 page -> page.nextCursor().orElse(null));
     }
 
+    // ── Bulk screening ────────────────────────────────────────────────────────────────────────────────────────
+    // Writes need sanction:batch_screen and an actor id, sent as X-Actor-Id (the person in your organization acting;
+    // required with an API key). Reads need sanction:batch_view. Heavy writes may answer 503
+    // sanction.batch.capacity_busy with Retry-After.
+
+    /** The lists a bulk screening job can cover: {@code {lists}} ({@code riskDomain} narrows). */
+    public Map<String, Object> listCatalog(String riskDomain) {
+        return Envelope.data(invoke("listCatalog", Map.of(), compact("riskDomain", riskDomain), null));
+    }
+
+    /**
+     * Opens a job ({@code DRAFT}): {@code name}, optional {@code retentionDays} (1–90, default 30),
+     * {@code defaultSubjectType}, {@code listScope}, {@code headlineGroups}. Returns {@code {batch}}.
+     *
+     * @param idempotencyKey 8–160 printable characters; a retry with the same key returns the same job. When
+     *                       {@code null} a random key is sent, so the SDK's own retries cannot open a second job.
+     */
+    public Map<String, Object> createBatch(Map<String, ?> request, String actorId, String idempotencyKey) {
+        String key = idempotencyKey == null ? "sanction-batch-" + UUID.randomUUID() : idempotencyKey;
+        return Envelope.data(invokeAs("createBatch", Map.of(), null, request, actorId, key));
+    }
+
+    /** {@link #createBatch(Map, String, String)} with a random Idempotency-Key. */
+    public Map<String, Object> createBatch(Map<String, ?> request, String actorId) {
+        return createBatch(request, actorId, null);
+    }
+
+    /** Adds API rows to a {@code DRAFT} job: {@code chunkNo} (0–99) and {@code rows} (at most 5000). */
+    public Map<String, Object> appendBatchRows(String batchId, Map<String, ?> request, String actorId) {
+        return batchWrite("appendBatchRows", batchId, request, actorId);
+    }
+
+    /** File upload, step 1: {@code fileName, contentType, bytes, sha256} → {@code uploadId, parts…}. */
+    public Map<String, Object> createBatchUploadSession(String batchId, Map<String, ?> request, String actorId) {
+        return batchWrite("createBatchUploadSession", batchId, request, actorId);
+    }
+
+    /** File upload, last step: {@code uploadId} and {@code parts [{partNo, etag}]}. */
+    public Map<String, Object> completeBatchUpload(String batchId, Map<String, ?> request, String actorId) {
+        return batchWrite("completeBatchUpload", batchId, request, actorId);
+    }
+
+    /**
+     * Uploads a {@code .csv} or {@code .xlsx} file in one call: its sha256, the upload session, a PUT of every part to
+     * its signed URL and the completion. The PUTs go straight to the storage host with only the body, never the
+     * access token. A failed PUT is not retried and the upload is not completed; call {@code uploadBatchFile} again
+     * (a new session replaces the open one).
+     *
+     * @return what {@link #completeBatchUpload} returns
+     */
+    public Map<String, Object> uploadBatchFile(String batchId, Path file, String actorId) {
+        String actor = actorId(actorId);
+        Path fileName = file.getFileName();
+        String name = fileName == null ? "" : fileName.toString();
+        int dot = name.lastIndexOf('.');
+        String type = dot < 0 ? null : BATCH_FILE_TYPES.get(name.substring(dot).toLowerCase(Locale.ROOT));
+        if (type == null) {
+            throw new ConfigurationException("The batch file must end in .csv or .xlsx.");
+        }
+        if (storage == null) {
+            throw new ConfigurationException("The batch file upload needs a storage transport.");
+        }
+        long size;
+        String sha256;
+        try {
+            size = Files.size(file);
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            try (InputStream in = Files.newInputStream(file)) {
+                byte[] buffer = new byte[1 << 16];
+                for (int read = in.read(buffer); read >= 0; read = in.read(buffer)) {
+                    digest.update(buffer, 0, read);
+                }
+            }
+            sha256 = HexFormat.of().formatHex(digest.digest());
+        } catch (IOException | NoSuchAlgorithmException failure) {
+            throw new ConfigurationException("The batch file cannot be read.");
+        }
+        if (size < 1) {
+            throw new ConfigurationException("The batch file is empty.");
+        }
+        Map<String, Object> declaration = new LinkedHashMap<>();
+        declaration.put("fileName", name);
+        declaration.put("contentType", type);
+        declaration.put("bytes", size);
+        declaration.put("sha256", sha256);
+        Map<String, Object> session = createBatchUploadSession(batchId, declaration, actor);
+        List<Map<String, Object>> parts = uploadParts(session, size);
+        List<Map<String, Object>> uploaded = new ArrayList<>();
+        try (InputStream in = Files.newInputStream(file)) {
+            for (Map<String, Object> part : parts) {
+                int bytes = ((Number) part.get("bytes")).intValue();
+                byte[] body = in.readNBytes(bytes);
+                if (body.length != bytes) {
+                    throw new ConfigurationException("The batch file became shorter while it was being uploaded.");
+                }
+                Map<String, Object> done = new LinkedHashMap<>();
+                done.put("partNo", part.get("partNo"));
+                done.put("etag", putPart((String) part.get("url"), body));
+                uploaded.add(done);
+            }
+        } catch (IOException failure) {
+            throw new ConfigurationException("The batch file cannot be read.");
+        }
+        Map<String, Object> completion = new LinkedHashMap<>();
+        completion.put("uploadId", session.get("uploadId"));
+        completion.put("parts", uploaded);
+        return completeBatchUpload(batchId, completion, actor);
+    }
+
+    /** Confirms which file column is which field: {@code mapping} and optional {@code defaultSubjectType}. */
+    public Map<String, Object> setBatchColumnMapping(String batchId, Map<String, ?> request, String actorId) {
+        return batchWrite("setBatchColumnMapping", batchId, request, actorId);
+    }
+
+    /** Validation summary: {@code status, counts, invalidByReason, samples}. */
+    public Map<String, Object> getBatchValidation(String batchId) {
+        return batchRead("getBatchValidation", batchId);
+    }
+
+    /** What the job will cost: {@code estimateRows, estimateAmountMinor, unitFeeMinor, currency, pricingSource}. */
+    public Map<String, Object> getBatchEstimate(String batchId) {
+        return batchRead("getBatchEstimate", batchId);
+    }
+
+    /**
+     * Queues the job, confirming the {@code estimateAmountMinor} of {@link #getBatchEstimate} (409
+     * {@code sanction.batch.estimate_mismatch} when it changed). Returns {@code {batch}}.
+     */
+    public Map<String, Object> submitBatch(String batchId, String estimateAmountMinor, String actorId) {
+        if (estimateAmountMinor == null || !MINOR.matcher(estimateAmountMinor).matches()) {
+            throw new ConfigurationException("estimateAmountMinor must be the estimate's integer string in minor units.");
+        }
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("confirmEstimate", true);
+        body.put("estimateAmountMinor", estimateAmountMinor);
+        return batchWrite("submitBatch", batchId, body, actorId);
+    }
+
+    /** Cancels the job ({@code reason} may be null); rows screened before stay billed. */
+    public Map<String, Object> cancelBatch(String batchId, String actorId, String reason) {
+        return batchWrite("cancelBatch", batchId, compact("reason", reason), actorId);
+    }
+
+    /** Your jobs, newest first ({@code limit}, {@code cursor}, {@code status}: one or a list). */
+    public SanctionPage listBatches(Map<String, ?> filters) {
+        return new SanctionPage(invoke("listBatches", Map.of(), filters, null));
+    }
+
+    /** Every job, following the cursors. */
+    public Iterable<Map<String, Object>> iterateBatches(Map<String, ?> filters) {
+        return CursorPages.iterate(filters, this::listBatches, SanctionPage::items,
+                page -> page.nextCursor().orElse(null));
+    }
+
+    /** One job: {@code {batch}}. */
+    public Map<String, Object> getBatch(String batchId) {
+        return batchRead("getBatch", batchId);
+    }
+
+    /**
+     * Result rows without hits: {@code limit, cursor, decision, tier, group, listId, basis, customerReference,
+     * status} ({@code decision} and {@code status}: one or a list).
+     */
+    public SanctionPage listBatchResults(String batchId, Map<String, ?> filters) {
+        return new SanctionPage(invoke("listBatchResults", batch(batchId), filters, null));
+    }
+
+    /** Every result row, following the cursors. */
+    public Iterable<Map<String, Object>> iterateBatchResults(String batchId, Map<String, ?> filters) {
+        return CursorPages.iterate(filters, page -> listBatchResults(batchId, page), SanctionPage::items,
+                page -> page.nextCursor().orElse(null));
+    }
+
+    /** One result row with its hits: {@code {row}}; {@code rowNo} starts at 1. */
+    public Map<String, Object> getBatchResultRow(String batchId, int rowNo) {
+        if (rowNo < 1) {
+            throw new ConfigurationException("rowNo must be a positive integer.");
+        }
+        Map<String, String> path = batch(batchId);
+        path.put("rowNo", Integer.toString(rowNo));
+        return Envelope.data(invoke("getBatchResultRow", path, null, null));
+    }
+
+    /**
+     * A signed report URL (300 s): {@code url, expiresAt, sha256, bytes, fileName}.
+     *
+     * @param format one of {@link SanctionValues.BatchReportFormat}
+     * @param lang   {@code tr}, {@code en} or {@code null}: the language of {@code pdf}
+     */
+    public Map<String, Object> getBatchReportUrl(String batchId, String format, String lang) {
+        if (!SanctionValues.BatchReportFormat.ALL.contains(format)) {
+            throw new ConfigurationException("format must be one of "
+                    + String.join(", ", SanctionValues.BatchReportFormat.ALL) + ".");
+        }
+        if (lang != null && !List.of("tr", "en").contains(lang)) {
+            throw new ConfigurationException("lang must be tr or en.");
+        }
+        Map<String, String> path = batch(batchId);
+        path.put("format", format);
+        return Envelope.data(invoke("getBatchReportUrl", path, compact("lang", lang), null));
+    }
+
+    /** Erases the job's rows, results and reports now ({@code reason} may be null): {@code {certificate}}. */
+    public Map<String, Object> eraseBatch(String batchId, String actorId, String reason) {
+        return batchWrite("eraseBatch", batchId, compact("reason", reason), actorId);
+    }
+
+    /** The erasure certificate of an erased job: {@code {certificate}}. */
+    public Map<String, Object> getBatchErasureCertificate(String batchId) {
+        return batchRead("getBatchErasureCertificate", batchId);
+    }
+
     // ── Reading a result ──────────────────────────────────────────────────────────────────────────────────────
 
     /**
@@ -337,9 +657,31 @@ public final class SanctionClient {
     /** Sends one route of {@link SanctionRoutes} with the access token (no signature). */
     private Map<String, Object> invoke(String routeName, Map<String, String> path, Map<String, ?> query,
                                        Map<String, ?> body) {
+        return invokeAs(routeName, path, query, body, null, null);
+    }
+
+    /** {@link #invoke} with the X-Actor-Id and Idempotency-Key of the routes that take them. */
+    private Map<String, Object> invokeAs(String routeName, Map<String, String> path, Map<String, ?> query,
+                                         Map<String, ?> body, String actorId, String idempotencyKey) {
         Route route = SanctionRoutes.route(routeName);
-        String filled = route.fill(path);
         RequestOptions.Builder options = RequestOptions.builder();
+        if (SanctionRoutes.ACTOR_ROUTES.contains(routeName)) {
+            options.actorId(actorId(actorId));
+        }
+        if (route.idempotencyKey()) {
+            if (idempotencyKey == null || !BATCH_KEY.matcher(idempotencyKey).matches()) {
+                throw new ConfigurationException("Idempotency-Key must be 8-160 printable ASCII characters without "
+                        + "spaces.");
+            }
+            options.idempotencyKey(idempotencyKey);
+        } else if (idempotencyKey != null) {
+            if (!SCREENING_KEY.matcher(idempotencyKey).matches()) {
+                throw new ConfigurationException("Idempotency-Key of a screening must be 8-120 printable ASCII "
+                        + "characters without spaces.");
+            }
+            options.idempotencyKey(idempotencyKey);
+        }
+        String filled = route.fill(path);
         if (query != null) {
             pickQuery(routeName, route, query).forEach(options::query);
         }
@@ -471,6 +813,83 @@ public final class SanctionClient {
                     Envelope.code(response).orElse(null), response, Envelope.requestId(response).orElse(null));
         }
         return Envelope.data(response);
+    }
+
+    private Map<String, Object> batchWrite(String routeName, String batchId, Map<String, ?> body, String actorId) {
+        return Envelope.data(invokeAs(routeName, batch(batchId), null, body == null ? Map.of() : body, actorId, null));
+    }
+
+    private Map<String, Object> batchRead(String routeName, String batchId) {
+        return Envelope.data(invoke(routeName, batch(batchId), null, null));
+    }
+
+    private static String actorId(String actorId) {
+        String value = actorId == null ? "" : actorId.trim();
+        if (!ACTOR_ID.matcher(value).matches()) {
+            throw new ConfigurationException("actorId (X-Actor-Id) is required: the person in your organization "
+                    + "acting, 1-64 characters of letters, digits and . _ @ + -");
+        }
+        return value;
+    }
+
+    private static Map<String, String> batch(String batchId) {
+        Map<String, String> path = new LinkedHashMap<>();
+        path.put("batchId", batchId);
+        return path;
+    }
+
+    /** The session's parts, used only if they are 1..n with http(s) URLs adding up to the file. */
+    @SuppressWarnings("unchecked")
+    private static List<Map<String, Object>> uploadParts(Map<String, Object> session, long size) {
+        boolean usable = session.get("uploadId") instanceof String id && !id.isEmpty()
+                && session.get("parts") instanceof List<?> list && !list.isEmpty();
+        List<Map<String, Object>> parts = new ArrayList<>();
+        long total = 0;
+        if (usable) {
+            int expected = 1;
+            for (Object entry : (List<?>) session.get("parts")) {
+                if (!(entry instanceof Map<?, ?> part) || !(part.get("partNo") instanceof Number partNo)
+                        || partNo.intValue() != expected++ || !(part.get("url") instanceof String url)
+                        || !(url.startsWith("https://") || url.startsWith("http://"))
+                        || !(part.get("bytes") instanceof Number bytes) || bytes.longValue() < 1
+                        || bytes.longValue() > Integer.MAX_VALUE) {
+                    usable = false;
+                    break;
+                }
+                total += bytes.longValue();
+                parts.add((Map<String, Object>) part);
+            }
+        }
+        if (!usable || total != size) {
+            throw new LunixiApiException("The batch upload session did not return usable upload parts.", 0, null,
+                    session, null);
+        }
+        return parts;
+    }
+
+    /**
+     * The PUT of one part to its signed URL. It deliberately does not use the gateway client: the access token must
+     * never reach the storage host. Only the body is sent; returns the part's ETag verbatim.
+     */
+    private String putPart(String url, byte[] body) {
+        HttpResult response;
+        try {
+            Map<String, String> headers = new LinkedHashMap<>();
+            headers.put("Content-Length", Integer.toString(body.length));
+            response = storage.sendBytes("PUT", url, headers, body, storageTimeout);
+        } catch (LunixiApiException transportFailure) {
+            throw new LunixiApiException("Batch file upload to storage failed: " + transportFailure.getMessage(),
+                    transportFailure);
+        }
+        if (!response.isHttpSuccess()) {
+            Matcher match = STORAGE_ERROR_CODE.matcher(response.body());
+            String code = match.find() ? match.group(1) : null;
+            throw new LunixiApiException("Batch file upload to storage failed (HTTP " + response.statusCode()
+                    + (code == null ? "" : ", " + code) + ").", response.statusCode(), code, Map.of(), null);
+        }
+        return response.header("etag").filter(etag -> !etag.isEmpty()).orElseThrow(() -> new LunixiApiException(
+                "Storage accepted a part without an ETag.", response.statusCode(), "STORAGE_ETAG_MISSING", Map.of(),
+                null));
     }
 
     private static Map<String, String> entity(String entityId) {

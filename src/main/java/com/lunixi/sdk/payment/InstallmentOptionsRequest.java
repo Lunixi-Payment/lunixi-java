@@ -62,6 +62,19 @@ public final class InstallmentOptionsRequest {
     }
 
     /**
+     * The same pin you will charge with: the table is computed for the pinned target ({@code STRICT}: only the
+     * installments it is authorized for) and the quote token is bound to the pin; another pin answers 422
+     * {@code installment.quote.pin_mismatch}.
+     *
+     * @param routing the pin
+     * @return this request
+     */
+    public InstallmentOptionsRequest withRouting(RoutingPin routing) {
+        payload.put("routing", RoutingPin.require(routing, "routing"));
+        return this;
+    }
+
+    /**
      * @param cardBrand the card brand, from {@link PaymentsClient#cardTaxonomy()}
      * @return this request
      */

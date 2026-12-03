@@ -11,6 +11,8 @@ import com.lunixi.sdk.internal.ApiClient;
 import com.lunixi.sdk.internal.Checks;
 import com.lunixi.sdk.internal.RouteRequest;
 import com.lunixi.sdk.payment.OrderDetails;
+import com.lunixi.sdk.payment.PaymentMethod;
+import com.lunixi.sdk.payment.RoutingPin;
 
 /**
  * Marketplace, {@code client.marketplace()}: split charges across sub-dealers, the sub-dealer lifecycle,
@@ -71,6 +73,7 @@ public final class MarketplaceClient {
         Map<String, Object> body = MarketplaceSplit.splitBody(
                 MarketplaceSplit.body(request, "createCheckoutIntent request"), sellers, multiSellerPolicy);
         OrderDetails.assertComplete(body, "A marketplace payment intent", true, true);
+        RoutingPin.assertField(body);
         ApiClient.Exchange exchange = routes.exchange("createCheckoutIntent", Map.of(), null, body, idempotencyKey);
         Map<String, Object> response = exchange.envelope();
         Map<String, Object> intent = RouteRequest.mergeRoot(response);
@@ -109,6 +112,7 @@ public final class MarketplaceClient {
         Map<String, Object> body = MarketplaceSplit.body(payload, "chargeMarketplaceCard payload");
         MarketplaceSplit.assertChargeAmount(body);
         OrderDetails.assertComplete(body, "A marketplace card charge", true, false);
+        RoutingPin.assertField(body, "routing", PaymentMethod.CARD, null);
         return routes.send(threeDS ? "chargeMarketplaceCard3d" : "chargeMarketplaceCard2d", Map.of(), null, body,
                 idempotencyKey);
     }

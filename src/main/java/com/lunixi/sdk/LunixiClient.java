@@ -78,7 +78,8 @@ public final class LunixiClient {
         this.reference = new ReferenceClient(api);
         this.wallet = new WalletClient(api);
         this.bankConnect = new BankConnectClient(api);
-        this.sanction = new SanctionClient(api);
+        // The transport also carries the bulk screening file part PUTs to storage, outside the gateway client.
+        this.sanction = new SanctionClient(api, config.transport(), config.timeout());
         this.insurance = new InsuranceClient(api);
         this.subscriptions = new SubscriptionsClient(api);
         this.kyc = new KycClient(api);

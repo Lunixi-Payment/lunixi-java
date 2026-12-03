@@ -173,9 +173,9 @@ class WebhookVerifierTest {
     }
 
     @Test
-    @DisplayName("Fraud olay kataloğu yedi tiptir ve hepsi fraud. önekli")
-    void fraudCatalogueHoldsSevenTypes() {
-        assertEquals(7, FraudEvents.all().size());
+    @DisplayName("Fraud olay kataloğu sekiz tiptir ve hepsi fraud. önekli")
+    void fraudCatalogueHoldsEightTypes() {
+        assertEquals(8, FraudEvents.all().size());
         assertEquals(FraudEvents.all().size(), java.util.Set.copyOf(FraudEvents.all()).size());
         for (String type : FraudEvents.all()) {
             assertTrue(type.startsWith("fraud."), type);

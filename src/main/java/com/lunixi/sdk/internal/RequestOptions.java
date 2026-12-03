@@ -10,18 +10,21 @@ import java.util.Map;
  */
 public final class RequestOptions {
 
-    private static final RequestOptions NONE = new RequestOptions(false, null, Map.of(), true);
+    private static final RequestOptions NONE = new RequestOptions(false, null, Map.of(), true, null);
 
     private final boolean stepUp;
     private final String idempotencyKey;
     private final Map<String, String> query;
     private final boolean retry;
+    private final String actorId;
 
-    private RequestOptions(boolean stepUp, String idempotencyKey, Map<String, String> query, boolean retry) {
+    private RequestOptions(boolean stepUp, String idempotencyKey, Map<String, String> query, boolean retry,
+                           String actorId) {
         this.stepUp = stepUp;
         this.idempotencyKey = idempotencyKey;
         this.query = java.util.Collections.unmodifiableMap(new LinkedHashMap<>(query));
         this.retry = retry;
+        this.actorId = actorId;
     }
 
     /** @return options for a plain bearer-authenticated call with no query string */
@@ -58,12 +61,18 @@ public final class RequestOptions {
         return retry;
     }
 
+    /** @return the {@code X-Actor-Id} value (the person in the organization acting), or {@code null} */
+    public String actorId() {
+        return actorId;
+    }
+
     /** Builder for {@link RequestOptions}. */
     public static final class Builder {
 
         private boolean stepUp;
         private String idempotencyKey;
         private boolean retry = true;
+        private String actorId;
         private final Map<String, String> query = new LinkedHashMap<>();
 
         private Builder() {
@@ -115,11 +124,23 @@ public final class RequestOptions {
             return this;
         }
 
+        /**
+         * Sends {@code X-Actor-Id}: the person in the organization acting, on endpoints that record a person's
+         * action. Validated by the operation that needs it.
+         *
+         * @param actorId the actor id, or {@code null} for none
+         * @return this builder
+         */
+        public Builder actorId(String actorId) {
+            this.actorId = actorId == null || actorId.isBlank() ? null : actorId;
+            return this;
+        }
+
         /** @return the options */
         public RequestOptions build() {
             return new RequestOptions(stepUp, idempotencyKey, Map.copyOf(query).isEmpty()
                     ? Map.of()
-                    : new LinkedHashMap<>(query), retry);
+                    : new LinkedHashMap<>(query), retry, actorId);
         }
     }
 }
