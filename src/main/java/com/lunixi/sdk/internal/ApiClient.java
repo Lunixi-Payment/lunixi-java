@@ -36,6 +36,8 @@ import com.lunixi.sdk.json.Json;
  *       would submit it a second time.</li>
  *   <li>{@code 4xx} → never retried.</li>
  *   <li>{@link RequestOptions#retry()} {@code false} → sent once; the caller runs its own attempts.</li>
+ *   <li>{@link RequestOptions#bearer()} set or {@link RequestOptions#reauth()} {@code false} → a {@code 401} is
+ *       thrown at once (no merchant re-authentication).</li>
  * </ul>
  *
  * <p>This class is SDK internals. Call the gateway through
@@ -220,7 +222,8 @@ public final class ApiClient {
                 return response;
             }
 
-            if (response.statusCode() == 401 && !reAuthenticated) {
+            if (response.statusCode() == 401 && !reAuthenticated && effective.reauth()
+                    && effective.bearer() == null) {
                 tokens.invalidate();
                 reAuthenticated = true;
                 continue;
@@ -240,7 +243,8 @@ public final class ApiClient {
         Map<String, String> headers = new LinkedHashMap<>();
         headers.put("Accept", accept);
         headers.put("User-Agent", config.userAgent());
-        headers.put("Authorization", "Bearer " + tokens.getToken());
+        String token = options.bearer() != null ? options.bearer() : tokens.getToken();
+        headers.put("Authorization", "Bearer " + token);
         if (rawBody != null) {
             headers.put("Content-Type", JSON_CONTENT_TYPE);
         }
@@ -249,6 +253,9 @@ public final class ApiClient {
         }
         if (options.actorId() != null) {
             headers.put("X-Actor-Id", options.actorId());
+        }
+        if (options.endUserIp() != null) {
+            headers.put("X-Lunixi-End-User-Ip", options.endUserIp());
         }
 
         if (options.stepUp()) {

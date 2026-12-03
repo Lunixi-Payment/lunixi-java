@@ -25,6 +25,10 @@ import com.lunixi.sdk.internal.ApiClient;
  * them or the answer is 404 {@code WALLET_NOT_FOUND}.
  *
  * <p>Single answers are the envelope's {@code data}; list calls return a {@link WalletPage}.
+ *
+ * <p>Customer sessions: {@link #customerSessions()} opens a merchant-vouched session for an end user created with
+ * {@code customerContact} (permission {@code wallet:customer-session:create}); {@link #portal(String,
+ * WalletCustomerTokenStore)} then calls the customer's own portal routes with that session.
  */
 public final class WalletClient {
 
@@ -42,11 +46,15 @@ public final class WalletClient {
     private final WalletPayments payments;
     private final WalletQr qr;
     private final WalletBulkPayouts bulkPayouts;
+    private final WalletCustomerSessions customerSessions;
+    private final ApiClient api;
+    private final WalletCustomerTokens customerTokens;
 
     /**
      * @param api the gateway client
      */
     public WalletClient(ApiClient api) {
+        this.api = api;
         this.invoker = new WalletInvoker(api);
         this.programs = new WalletPrograms(invoker);
         this.endUsers = new WalletEndUsers(invoker);
@@ -61,6 +69,10 @@ public final class WalletClient {
         this.payments = new WalletPayments(invoker);
         this.qr = new WalletQr(invoker);
         this.bulkPayouts = new WalletBulkPayouts(invoker);
+        this.customerSessions = new WalletCustomerSessions(invoker);
+        // One refresher per client: the single-flight lock is per customer across every portal client this
+        // LunixiClient hands out.
+        this.customerTokens = new WalletCustomerTokens(customerSessions::refreshUntyped);
     }
 
     /**
@@ -136,5 +148,46 @@ public final class WalletClient {
     /** @return bulk payouts */
     public WalletBulkPayouts bulkPayouts() {
         return bulkPayouts;
+    }
+
+    /** @return the merchant-vouched customer session (start, resend, complete, refresh, revoke) */
+    public WalletCustomerSessions customerSessions() {
+        return customerSessions;
+    }
+
+    /** Same as {@link #portal(String, WalletCustomerTokenStore, int)} with a 30-second refresh margin. */
+    public WalletPortalClient portal(String customerKey, WalletCustomerTokenStore tokenStore) {
+        return portal(customerKey, tokenStore, WalletPortalClient.DEFAULT_REFRESH_SKEW_SECONDS);
+    }
+
+    /**
+     * The customer's own portal routes ({@code /api/portal/v1/wallet/me/*}) with a merchant-vouched session. Every
+     * call carries {@code Authorization: Bearer <accessToken>} and the Ed25519 signature of this client's key (the key
+     * that opened the session). The access token is refreshed when it is about to expire or the gateway reports it
+     * expired, one refresh at a time per customer.
+     *
+     * @param customerKey        names the customer in {@code tokenStore} (for example
+     *                           {@code programId + ":" + externalCustomerId}), at most 512 characters
+     * @param tokenStore         keeps the session tokens (encrypted at rest by you)
+     * @param refreshSkewSeconds refresh when the access token expires within this many seconds (0–600)
+     * @return the portal client
+     */
+    public WalletPortalClient portal(String customerKey, WalletCustomerTokenStore tokenStore, int refreshSkewSeconds) {
+        return new WalletPortalClient(api, customerTokens, customerKey, tokenStore, refreshSkewSeconds);
+    }
+
+    /**
+     * {@link #portal(String, WalletCustomerTokenStore, int)} that also sends {@code X-Lunixi-End-User-Ip} on every
+     * portal call (a signal for 3-D Secure and fraud checks, never signed).
+     *
+     * @param customerKey        names the customer in {@code tokenStore}
+     * @param tokenStore         keeps the session tokens
+     * @param refreshSkewSeconds refresh margin (0–600)
+     * @param endUserIp          the customer's IP as your server saw it (IPv4 or IPv6), or {@code null}
+     * @return the portal client
+     */
+    public WalletPortalClient portal(String customerKey, WalletCustomerTokenStore tokenStore, int refreshSkewSeconds,
+                                     String endUserIp) {
+        return new WalletPortalClient(api, customerTokens, customerKey, tokenStore, refreshSkewSeconds, endUserIp);
     }
 }

@@ -10,21 +10,28 @@ import java.util.Map;
  */
 public final class RequestOptions {
 
-    private static final RequestOptions NONE = new RequestOptions(false, null, Map.of(), true, null);
+    private static final RequestOptions NONE = new RequestOptions(false, null, Map.of(), true, null, null, true,
+            null);
 
     private final boolean stepUp;
     private final String idempotencyKey;
     private final Map<String, String> query;
     private final boolean retry;
     private final String actorId;
+    private final String bearer;
+    private final boolean reauth;
+    private final String endUserIp;
 
     private RequestOptions(boolean stepUp, String idempotencyKey, Map<String, String> query, boolean retry,
-                           String actorId) {
+                           String actorId, String bearer, boolean reauth, String endUserIp) {
         this.stepUp = stepUp;
         this.idempotencyKey = idempotencyKey;
         this.query = java.util.Collections.unmodifiableMap(new LinkedHashMap<>(query));
         this.retry = retry;
         this.actorId = actorId;
+        this.bearer = bearer;
+        this.reauth = reauth;
+        this.endUserIp = endUserIp;
     }
 
     /** @return options for a plain bearer-authenticated call with no query string */
@@ -66,6 +73,28 @@ public final class RequestOptions {
         return actorId;
     }
 
+    /**
+     * The token sent as {@code Authorization: Bearer} instead of the merchant access token (the wallet customer
+     * session of the portal routes, which also carry the signature), or {@code null}. With a bearer a {@code 401} is
+     * thrown to the caller, never answered by minting a merchant token.
+     */
+    public String bearer() {
+        return bearer;
+    }
+
+    /**
+     * Whether a {@code 401} is answered by re-authenticating once (default {@code true}). Off for routes where a
+     * {@code 401} is a verdict on the request, not on the token.
+     */
+    public boolean reauth() {
+        return reauth;
+    }
+
+    /** @return the {@code X-Lunixi-End-User-Ip} value (a signal only; not signed), or {@code null} */
+    public String endUserIp() {
+        return endUserIp;
+    }
+
     /** Builder for {@link RequestOptions}. */
     public static final class Builder {
 
@@ -73,6 +102,9 @@ public final class RequestOptions {
         private String idempotencyKey;
         private boolean retry = true;
         private String actorId;
+        private String bearer;
+        private boolean reauth = true;
+        private String endUserIp;
         private final Map<String, String> query = new LinkedHashMap<>();
 
         private Builder() {
@@ -136,11 +168,39 @@ public final class RequestOptions {
             return this;
         }
 
+        /**
+         * @param bearer the token sent as {@code Authorization: Bearer} instead of the merchant token, or
+         *               {@code null}
+         * @return this builder
+         */
+        public Builder bearer(String bearer) {
+            this.bearer = bearer == null || bearer.isBlank() ? null : bearer;
+            return this;
+        }
+
+        /**
+         * @param reauth {@code false} to throw a {@code 401} at once instead of re-authenticating
+         * @return this builder
+         */
+        public Builder reauth(boolean reauth) {
+            this.reauth = reauth;
+            return this;
+        }
+
+        /**
+         * @param endUserIp the end user's IP, sent as {@code X-Lunixi-End-User-Ip}, or {@code null}
+         * @return this builder
+         */
+        public Builder endUserIp(String endUserIp) {
+            this.endUserIp = endUserIp == null || endUserIp.isBlank() ? null : endUserIp;
+            return this;
+        }
+
         /** @return the options */
         public RequestOptions build() {
             return new RequestOptions(stepUp, idempotencyKey, Map.copyOf(query).isEmpty()
                     ? Map.of()
-                    : new LinkedHashMap<>(query), retry, actorId);
+                    : new LinkedHashMap<>(query), retry, actorId, bearer, reauth, endUserIp);
         }
     }
 }

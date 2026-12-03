@@ -11,7 +11,7 @@
 | Surface | Included |
 |---|---|
 | Authentication/transport | Ed25519 PKCS#8/seed keys, canonical JSON signing, cached bearer tokens, bounded HTTPS transport, no redirects, typed errors |
-| Payments | `client.payments().createIntent/get/list/capture/refund/voidPayment/getSplit/refundSplit`; payment methods (`listPaymentMethods`, `directMethodPayment`, `confirmPaymentAction`/`resendPaymentAction`), promissory notes, Para Transferi exceptions, `createSplitPayment`/`listSplitPayments`; `binInfo`, `installmentOptions`, `cardTaxonomy`, stored cards, `createMarketplaceIntent`, analytics; `client.reference()` address dictionary |
+| Payments | `client.payments().createIntent/get/list/capture/refund/refundToWallet/refundToWalletEligibility/voidPayment/getSplit/refundSplit`; payment methods (`listPaymentMethods`, `directMethodPayment`, `confirmPaymentAction`/`resendPaymentAction`), promissory notes, Para Transferi exceptions, `createSplitPayment`/`listSplitPayments`; `binInfo`, `installmentOptions`, `cardTaxonomy`, stored cards, `createMarketplaceIntent`, analytics; `client.reference()` address dictionary |
 | Payment links | `client.paymentLinks()`: create, list, read, update, pause/resume/deactivate, send, QR code, attempts, payments, three-step image upload |
 | Wallet | `client.wallet()`: programs, end users, wallets, deposits, corporate accounts, fees, transfers, withdrawals, operations, top-ups, payments, QR codes, bulk payouts |
 | Bank accounts | `client.bankConnect()`: banks, connections, accounts, balances, transactions, sync; `transfers()`, `transferRecipients()`, `fx()` and `posAccounts()` |
@@ -142,6 +142,8 @@ A custom `HttpTransport` downloads documents only when it implements `sendBinary
 
 ### Split payments
 
+`refundToWallet(id, Map.of("amount", "1500", "customerId", "cust_10241"), key)` refunds a captured LIVE payment to the buyer's wallet in your wallet program instead of the card (`POST /api/v1/payments/{id}/refund-to-wallet`, permission `payment:refund-to-wallet`, signed, persisted key as `refund`). Leave `amount` out to refund the remaining amount; `customerId` (your own id of the buyer) is a STRONG match, without it only the order's phone is tried (WEAK); `programId` when you run several programs. No wallet user found → the refund goes to the card; marketplace / split payments are refused. `refundToWalletEligibility(id, Map.of("customerId", …))` (`…/eligibility`, read-only, no key) answers `eligible`, `matchedBy`, `matchStrength`, `maskedTarget`, `defaultDestination` (`CARD`) and `reason` so you can offer the option. Other fields are refused before sending (`RefundToWallet.FIELDS`, `ELIGIBILITY_FIELDS`). A payment paid with the wallet is refunded with `refund` and only in full (`RefundToWallet.WALLET_PARTIAL_REFUND_UNSUPPORTED`).
+
 `createSplitPayment(body, idempotencyKey)` starts a split payment and continues it after a step: send the same body with the same key. The body carries the order details (`buyer`, `billingAddress`, `basketItems`; `shippingAddress` for a `PHYSICAL` item; `SplitPaymentValues.SPLIT_PAYMENT_FIELDS`). While it is running the answer (HTTP 400 with the status as `code` and `data.splitPaymentId`) is returned, not thrown. A non-card leg carries exactly one of `mobileBilling`, `wallet` or `promissoryNote` with its `providerCode`; meal card, open banking, shopping loan and bank transfer cannot be legs. `listSplitPayments(filters)` lists them (`status`, `currency`, `createdFrom`, `createdTo`, `orderId`, `ownerRef`, `limit`, `after`); `getSplit` / `refundSplit` read and refund one. Webhooks: `SplitPaymentEvents`; add `SplitPaymentEvents.LEG_EVENTS_SUBSCRIPTION` to an endpoint to also receive leg events.
 
 ### Cards, installments and marketplace intents
@@ -185,6 +187,54 @@ client.wallet().transfers().completeW2W((String) started.get("operationId"), Map
 ```
 
 Money moves in two steps: `initiate…` reserves the limit, `complete…` commits it with the returned `integrityHash` and `nonce` (and the OTP when asked); the complete calls put `operationId` into the body themselves. Lists return a `WalletPage`; `iterate(filters)` follows the cursors. `qr().image(qrId, format, scale)` returns the SVG or PNG bytes. Bulk payouts follow maker-checker: the approving key must differ from the creating key.
+
+### Customer session on your site (merchant-vouched)
+
+Your customers can use their wallet on your site without a separate wallet login. Your signature stands in for the password on first activation, never for the code: the session opens only when the customer types the code sent to the e-mail address you pinned when you created them. The key needs `wallet:program:read`, `wallet:enduser:read`, `wallet:enduser:manage` and `wallet:customer-session:create`; a missing one is always 403 `auth.permission.forbidden`. Do not give this key money permissions.
+
+1. Create the end user with `customerContact: {email}` (requires `externalCustomerId` and `accountType` `PERSONAL`). The address is pinned: another one later is 409 `WALLET_CUSTOMER_CONTACT_PINNED`. When `enrollment.status` is `LINKED_EXISTING`, codes go to the existing identity's own address and `start` needs the customer's wallet `password`.
+2. `start` sends the code (the platform picks EMAIL or SMS); an ACTIVE customer also sends `password`.
+3. `complete` with the code (and `newPassword` when `passwordSetupRequired`) returns the tokens; store them.
+4. Call the customer's portal routes through `wallet().portal(...)`.
+
+```java
+Map<String, Object> target = Map.of("programId", programId, "externalCustomerId", customerId,
+        "clientInstanceId", installationId);               // stable per installation: [A-Za-z0-9._:-], 8-128
+WalletCustomerSessions sessions = client.wallet().customerSessions();
+Map<String, Object> startRequest = new HashMap<>(target);
+startRequest.putAll(Map.of("clientLabel", "Mağaza: example.com", "locale", "tr"));
+Map<String, Object> challenge = sessions.start(startRequest, "ms-start-" + customerId + "-" + attemptId, requestIp);
+
+Map<String, Object> completeRequest = new HashMap<>(target);
+completeRequest.putAll(Map.of("challengeId", challenge.get("challengeId"), "code", code));
+// add "newPassword" when challenge.get("passwordSetupRequired") is true
+Map<String, Object> tokens = sessions.complete(completeRequest);
+
+WalletPortalClient portal = client.wallet().portal(programId + ":" + customerId, tokenStore);
+portal.saveSession(tokens);
+Map<String, Object> balances = portal.getBalances();
+```
+
+Every portal call carries `Authorization: Bearer <accessToken>` and your Ed25519 signature; a token copied out of your database is useless without your private key. The access token is refreshed before it expires (and once after a 401 `AUTH_CUSTOMER_SESSION_INVALID`), one refresh at a time per customer: a refresh token sent twice revokes the whole session (`AUTH_REFRESH_REUSED`). `WalletCustomerTokenStore` keeps one `WalletCustomerSessionRecord` per customer key (encrypt it at rest); override `withLock(customerKey, work)` when several processes share the store. `InMemoryWalletCustomerTokenStore` is for tests and single-process servers.
+
+When an operation asks for a step-up, the customer confirms it with the wallet password and a code bound to that operation: `startOperationStepUp(operationId, Map.of("password", password), key)` then `verifyOperationStepUp(operationId, Map.of("challengeId", …, "code", code))` returns the single-use `trustedActionToken` for `completeW2W` / `completeQrPay`.
+
+Errors: `WalletCustomerSessionExpiredException` and `WalletCustomerRefreshReusedException` have `sessionEnded()` true (the stored tokens are deleted; start a new session); `WalletCustomerSessionBindingException` means the call was signed by another key; `WalletCustomerSessionNotIssuedException` (503 on `complete`) means the code was consumed without a session; `WalletCustomerUpstreamException` (502 `AUTH_UPSTREAM_ERROR`) is a service error the SDK does not retry — repeat the same call later. A password policy refusal of `newPassword` (422, `WalletValues.CUSTOMER_PASSWORD_POLICY_CODES`) does not consume the code. Revoke an installation's access with `sessions.revoke(target with reason)` when the user is deleted, the wallet is detached or the credentials change — not on logout (`portal.forgetSession()` only deletes your stored tokens); on `WalletCustomerRevokeIncompleteException` send the same call again. Before the platform sends codes by SMS, verify the phone with `portal.startPhoneVerification(Map.of("locale", "tr"), null)` and `portal.completePhoneVerification(Map.of("challengeId", …, "code", …))`.
+
+The customer can change the wallet's e-mail address (where the codes go) with the wallet password and a code to each address; completion ends the customer's sessions (the stored tokens are deleted, the customer signs in again). Pass the customer's IP when you create the portal client for a request: it is sent on every portal call as `X-Lunixi-End-User-Ip` (a signal for 3-D Secure and fraud checks, not signed).
+
+```java
+WalletPortalClient portal = client.wallet().portal(customerKey, tokenStore).withEndUserIp(request.getRemoteAddr());
+Map<String, Object> change = portal.startEmailChange(
+        Map.of("newEmail", newEmail, "password", password, "locale", "tr"),
+        "email-change-" + userId + "-" + attempt);          // required, 16-64 of [A-Za-z0-9_-]
+String changeId = (String) change.get("changeId");
+portal.verifyCurrentEmailChange(changeId, Map.of("code", currentCode));   // code sent to the current address
+Map<String, Object> done = portal.completeEmailChange(changeId, Map.of("code", newCode)); // to the new address
+// done.get("reauthRequired") == TRUE -> portal.hasSession() is false; start a new session
+```
+
+`resendEmailChange(changeId, null)` sends the current phase's code again and `getEmailChange(changeId)` reads the request. Only the session that started the change can continue it.
 
 ## Bank accounts
 

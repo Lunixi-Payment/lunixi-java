@@ -5,7 +5,6 @@ import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.regex.Pattern;
 
 import com.lunixi.sdk.exception.ConfigurationException;
 import com.lunixi.sdk.http.Route;
@@ -15,12 +14,12 @@ import com.lunixi.sdk.internal.RequestOptions;
 
 /**
  * Sends one route of {@link WalletRoutes}, signed. The body and query are checked against the route before anything
- * leaves the process: an unknown field, a missing required field, an amount that is not a minor-unit digit string or
- * a missing {@code Idempotency-Key} is a {@link ConfigurationException}, not a 400 from the gateway.
+ * leaves the process: an unknown field, a missing required field, a value a field rule refuses
+ * ({@link WalletRoutes#checks}), an amount that is not a minor-unit digit string or a missing {@code Idempotency-Key}
+ * is a {@link ConfigurationException}, not a 400 from the gateway.
  */
 final class WalletInvoker {
 
-    private static final Pattern CONTROL = Pattern.compile("[\\x00-\\x1f\\x7f]");
     private static final String IMAGE_ACCEPT = "image/svg+xml, image/png, application/json";
 
     private final ApiClient api;
@@ -44,63 +43,72 @@ final class WalletInvoker {
      */
     Map<String, Object> call(String routeName, Map<String, String> path, Map<String, ?> query, Map<String, ?> body,
                              String idempotencyKey) {
+        return call(routeName, path, query, body, idempotencyKey, Extra.NONE);
+    }
+
+    /**
+     * Per-call transport options of a route.
+     *
+     * @param endUserIp sent as {@code X-Lunixi-End-User-Ip} (validated), or {@code null}
+     * @param once      send once, without the transport's automatic retry
+     * @param reauth    answer a {@code 401} by re-authenticating once
+     */
+    record Extra(String endUserIp, boolean once, boolean reauth) {
+        static final Extra NONE = new Extra(null, false, true);
+    }
+
+    /** {@link #call(String, Map, Map, Map, String)} with transport options. */
+    Map<String, Object> call(String routeName, Map<String, String> path, Map<String, ?> query, Map<String, ?> body,
+                             String idempotencyKey, Extra extra) {
         Route route = WalletRoutes.route(routeName);
+        WalletRouteChecks checks = WalletRoutes.checks(routeName);
         String filled = route.fill(path);
-        RequestOptions options = options(routeName, route, query, idempotencyKey);
+        RequestOptions.Builder options = options(routeName, route, checks, query, idempotencyKey);
+        if (extra.endUserIp() != null) {
+            options.endUserIp(WalletChecks.requireEndUserIp(extra.endUserIp()));
+        }
+        options.retry(!extra.once()).reauth(extra.reauth());
         Object payload = route.hasBody() ? checkBody(routeName, route, body == null ? Map.of() : body) : null;
-        return api.request(route.method(), filled, payload, options);
+        return api.request(route.method(), filled, payload, options.build());
     }
 
     /** A binary route ({@link Route#binary()}): the answer's bytes. */
     ApiClient.Binary binary(String routeName, Map<String, String> path, Map<String, ?> query) {
         Route route = WalletRoutes.route(routeName);
         String filled = route.fill(path);
-        return api.requestBinary(route.method(), filled, IMAGE_ACCEPT, options(routeName, route, query, null));
+        return api.requestBinary(route.method(), filled, IMAGE_ACCEPT,
+                options(routeName, route, WalletRoutes.checks(routeName), query, null).build());
     }
 
-    private static RequestOptions options(String routeName, Route route, Map<String, ?> query,
-                                          String idempotencyKey) {
+    private static RequestOptions.Builder options(String routeName, Route route, WalletRouteChecks checks,
+                                                  Map<String, ?> query, String idempotencyKey) {
         RequestOptions.Builder options = RequestOptions.builder().stepUp(true);
         if (query != null) {
-            pickQuery(routeName, route, query).forEach(options::query);
+            WalletChecks.pickQuery(routeName, route, checks, query).forEach(options::query);
+        } else if (!checks.requiredQuery().isEmpty()) {
+            throw new ConfigurationException(routeName + " requires " + String.join(", ", checks.requiredQuery())
+                    + ".");
         }
         if (route.idempotencyKey()) {
-            options.idempotencyKey(requireIdempotencyKey(routeName, idempotencyKey));
+            options.idempotencyKey(WalletChecks.requireIdempotencyKey(routeName, idempotencyKey, checks.keyPattern()));
         } else if (idempotencyKey != null) {
-            throw new ConfigurationException(routeName + " does not take an Idempotency-Key.");
+            if (route.keyRule() != Route.KeyRule.OPTIONAL) {
+                throw new ConfigurationException(routeName + " does not take an Idempotency-Key.");
+            }
+            options.idempotencyKey(WalletChecks.requireIdempotencyKey(routeName, idempotencyKey, checks.keyPattern()));
         }
-        return options.build();
+        return options;
     }
 
     static Map<String, Object> checkBody(String routeName, Route route, Map<String, ?> body) {
-        Map<String, Object> plain = Checks.plainMap(body, routeName + " body");
-        List<String> unknown = new ArrayList<>();
-        for (String key : plain.keySet()) {
-            if (!route.bodyFields().contains(key)) {
-                unknown.add(key);
-            }
-        }
-        if (!unknown.isEmpty()) {
-            throw new ConfigurationException(routeName + " does not accept " + String.join(", ", unknown)
-                    + " (the gateway rejects unknown fields).");
-        }
-        List<String> missing = new ArrayList<>();
-        for (String key : route.required()) {
-            if (!Checks.present(plain.get(key))) {
-                missing.add(key);
-            }
-        }
-        if (!missing.isEmpty()) {
-            throw new ConfigurationException(routeName + " requires " + String.join(", ", missing) + ".");
-        }
-        for (String field : WalletRoutes.AMOUNT_FIELDS) {
-            if (plain.containsKey(field)) {
-                plain.put(field, requireAmount(routeName + "." + field, plain.get(field)));
-            }
-        }
+        Map<String, Object> plain = WalletChecks.checkBody(routeName, route, WalletRoutes.checks(routeName), body,
+                WalletRoutes.AMOUNT_FIELDS);
         WalletRoutes.NestedFields nested = WalletRoutes.NESTED_FIELDS.get(routeName);
         if (nested != null) {
             plain.put(nested.field(), checkRows(routeName + "." + nested.field(), nested, plain.get(nested.field())));
+        }
+        if (plain.containsKey("customerContact")) {
+            plain.put("customerContact", WalletChecks.checkCustomerContact(routeName, plain));
         }
         return plain;
     }
@@ -133,65 +141,11 @@ final class WalletInvoker {
                 throw new ConfigurationException(rowLabel + " requires " + String.join(", ", missing) + ".");
             }
             if (plain.containsKey("amount")) {
-                plain.put("amount", requireAmount(rowLabel + ".amount", plain.get("amount")));
+                plain.put("amount", WalletChecks.requireAmount(rowLabel + ".amount", plain.get("amount")));
             }
             out.add(plain);
         }
         return out;
-    }
-
-    private static Map<String, String> pickQuery(String routeName, Route route, Map<String, ?> filters) {
-        List<String> unknown = new ArrayList<>();
-        for (Map.Entry<String, ?> entry : filters.entrySet()) {
-            if (!route.query().contains(entry.getKey()) && entry.getValue() != null) {
-                unknown.add(entry.getKey());
-            }
-        }
-        if (!unknown.isEmpty()) {
-            throw new ConfigurationException(routeName + " does not accept the filter(s) "
-                    + String.join(", ", unknown) + ".");
-        }
-        Map<String, String> query = new LinkedHashMap<>();
-        for (String key : route.query()) {
-            Object value = filters.get(key);
-            if (value instanceof Collection<?> list) {
-                List<String> parts = new ArrayList<>();
-                list.forEach(part -> parts.add(String.valueOf(part)));
-                value = parts.isEmpty() ? null : String.join(",", parts);
-            }
-            if (value != null && !"".equals(value)) {
-                query.put(key, String.valueOf(value));
-            }
-        }
-        return query;
-    }
-
-    /** Minor units only: a canonical positive digit string of at most 18 digits; a JSON number is refused. */
-    private static String requireAmount(String label, Object value) {
-        String text;
-        try {
-            text = Checks.minor(value, label, true);
-        } catch (ConfigurationException notMinor) {
-            text = null;
-        }
-        if (text == null || !WalletRoutes.AMOUNT_PATTERN.matcher(text).matches()) {
-            throw new ConfigurationException(label + " must be minor units as a digit string (e.g. \"12550\" for "
-                    + "125.50).");
-        }
-        return text;
-    }
-
-    private static String requireIdempotencyKey(String routeName, String key) {
-        String value = key == null ? "" : key.trim();
-        if (value.isEmpty()) {
-            throw new ConfigurationException("A stable Idempotency-Key is required for " + routeName
-                    + ". Reuse the same key when retrying the same operation.");
-        }
-        if (value.length() > WalletRoutes.IDEMPOTENCY_KEY_MAX || CONTROL.matcher(value).find()) {
-            throw new ConfigurationException("Idempotency-Key must be 1-" + WalletRoutes.IDEMPOTENCY_KEY_MAX
-                    + " characters without control characters.");
-        }
-        return value;
     }
 
     /** The complete DTOs require {@code operationId} in the body as well; the path wins on the server. */

@@ -47,8 +47,49 @@ public final class WalletRoutes {
             "createBulkPayout", new NestedFields("items", List.of("targetType", "targetRef", "amount"),
                     List.of("beneficiaryName")));
 
+    /** A uuid (the Node SDK's {@code UUID_PATTERN}, case-insensitive). */
+    public static final Pattern UUID_PATTERN = Pattern.compile(
+            "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", Pattern.CASE_INSENSITIVE);
+    /**
+     * The plugin installation id ({@code clientInstanceId}; one per installation, stable): the customer's MERCHANT
+     * device is derived from it.
+     */
+    public static final Pattern CLIENT_INSTANCE_ID_PATTERN = Pattern.compile("^[A-Za-z0-9][A-Za-z0-9._:-]{7,127}$");
+    /**
+     * The device name the customer sees ({@code clientLabel}, "Mağaza: example.com"): 2–64 characters, starts with a
+     * letter or digit, no {@code < > { } "} and no line break. It is not a trust source; the shop name in the message
+     * comes from your registered organization name.
+     */
+    public static final Pattern CLIENT_LABEL_PATTERN =
+            Pattern.compile("^[\\p{L}\\p{N}][^<>{}\"\\r\\n\\u0000-\\u001f\\u007f]{1,63}$");
+    /** {@code locale} of the customer session routes. */
+    public static final Pattern LOCALE_PATTERN = Pattern.compile("^[a-z]{2,3}(-[A-Za-z]{2,4})?$");
+    /** The session code the customer types: 4–10 digits, a string. */
+    public static final Pattern SESSION_CODE_PATTERN = Pattern.compile("^\\d{4,10}$");
+    private static final Pattern REFRESH_TOKEN_PATTERN = Pattern.compile("^at_custr_[\\s\\S]*$");
+
+    /**
+     * Per-field checks of the customer session routes, run before sending (the gateway DTO rules). Strings only;
+     * lengths are UTF-16 code units, as the gateway counts.
+     */
+    public static final Map<String, WalletFieldRule> CUSTOMER_SESSION_RULES = Map.ofEntries(
+            Map.entry("programId", WalletFieldRule.pattern(UUID_PATTERN)),
+            Map.entry("externalCustomerId", WalletFieldRule.length(1, 128).trimmed()),
+            Map.entry("clientInstanceId", WalletFieldRule.pattern(CLIENT_INSTANCE_ID_PATTERN)),
+            Map.entry("clientLabel", WalletFieldRule.pattern(CLIENT_LABEL_PATTERN).trimmed()),
+            Map.entry("locale", WalletFieldRule.pattern(LOCALE_PATTERN)),
+            Map.entry("password", WalletFieldRule.length(1, 256)),
+            Map.entry("challengeId", WalletFieldRule.pattern(UUID_PATTERN)),
+            Map.entry("code", WalletFieldRule.pattern(SESSION_CODE_PATTERN)),
+            Map.entry("newPassword", WalletFieldRule.length(8, 256)),
+            Map.entry("refreshToken", WalletFieldRule.pattern(REFRESH_TOKEN_PATTERN).withMax(200)),
+            Map.entry("reason", WalletFieldRule.oneOf(WalletValues.CustomerSessionRevokeReason.ALL)));
+
     /** Every route by name, in the Node table's order. */
     public static final Map<String, Route> ROUTES;
+
+    /** The {@code requiredQuery} / {@code rules} of the routes that have them (the customer session routes). */
+    public static final Map<String, WalletRouteChecks> CHECKS;
 
     private static final List<String> PAGE_QUERY = List.of("limit", "cursor");
     private static final String BASE = "/api/v1/wallet";
@@ -68,7 +109,7 @@ public final class WalletRoutes {
         routes.put("createEndUser", post("/end-users").keyed()
                 .withRequired("programId", "accountType", "phone")
                 .withOptional("externalCustomerId", "kycRef", "kycLevelCache", "displayName", "corporateAccountId",
-                        "defaultCurrency"));
+                        "defaultCurrency", "customerContact"));
         routes.put("listEndUsers", get("/end-users").withQuery(List.of("programId", "accountType", "status",
                 "corporateAccountId", "merchantCategoryState"), PAGE_QUERY.toArray(String[]::new)));
         routes.put("getEndUserByExternalId", get("/end-users/by-external/:externalCustomerId")
@@ -178,7 +219,34 @@ public final class WalletRoutes {
         routes.put("rejectBulkPayout", post("/bulk-payouts/:batchId/reject").withOptional("reason"));
         routes.put("processBulkPayout", post("/bulk-payouts/:batchId/process"));
         routes.put("retryFailedBulkPayout", post("/bulk-payouts/:batchId/retry-failed"));
+
+        // Merchant-vouched customer session (permission wallet:customer-session:create). No end-user id, identity
+        // id, tenant, channel or shop name in the body (400).
+        routes.put("startCustomerSession", post("/customer-sessions").keyed()
+                .withRequired("programId", "externalCustomerId", "clientInstanceId", "clientLabel", "locale")
+                // password: required when the customer is ACTIVE; refused (400) while PENDING_ACTIVATION.
+                .withOptional("password"));
+        routes.put("resendCustomerSession", post("/customer-sessions/resend").optionalKey()
+                .withRequired("programId", "externalCustomerId", "clientInstanceId", "challengeId")
+                .withOptional("locale"));
+        routes.put("completeCustomerSession", post("/customer-sessions/complete").optionalKey()
+                .withRequired("programId", "externalCustomerId", "clientInstanceId", "challengeId", "code")
+                // newPassword: required on first activation (passwordSetupRequired in the start answer).
+                .withOptional("newPassword", "locale"));
+        routes.put("refreshCustomerSession", post("/customer-sessions/refresh").withRequired("refreshToken"));
+        routes.put("revokeCustomerSession", route("DELETE", "/customer-sessions")
+                .withQuery("programId", "externalCustomerId", "clientInstanceId", "reason"));
         ROUTES = Collections.unmodifiableMap(routes);
+
+        Map<String, WalletRouteChecks> checks = new LinkedHashMap<>();
+        WalletRouteChecks session = WalletRouteChecks.rules(CUSTOMER_SESSION_RULES);
+        checks.put("startCustomerSession", session);
+        checks.put("resendCustomerSession", session);
+        checks.put("completeCustomerSession", session);
+        checks.put("refreshCustomerSession", session);
+        checks.put("revokeCustomerSession",
+                session.withRequiredQuery("programId", "externalCustomerId", "clientInstanceId"));
+        CHECKS = Collections.unmodifiableMap(checks);
     }
 
     private WalletRoutes() {
@@ -195,6 +263,14 @@ public final class WalletRoutes {
             throw new IllegalArgumentException("Unknown wallet route " + name);
         }
         return route;
+    }
+
+    /**
+     * @param name a route name
+     * @return its extra checks ({@link WalletRouteChecks#NONE} when it has none)
+     */
+    public static WalletRouteChecks checks(String name) {
+        return CHECKS.getOrDefault(name, WalletRouteChecks.NONE);
     }
 
     private static Route complete(String path) {

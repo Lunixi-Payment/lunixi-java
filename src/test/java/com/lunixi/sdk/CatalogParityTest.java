@@ -47,6 +47,7 @@ import com.lunixi.sdk.sanction.SanctionValues;
 import com.lunixi.sdk.subscription.SubscriptionEvents;
 import com.lunixi.sdk.subscription.SubscriptionRoutes;
 import com.lunixi.sdk.subscription.SubscriptionValues;
+import com.lunixi.sdk.wallet.WalletPortalRoutes;
 import com.lunixi.sdk.wallet.WalletRoutes;
 import com.lunixi.sdk.wallet.WalletValues;
 
@@ -195,6 +196,9 @@ class CatalogParityTest {
         wallet.put("WalletQrImageFormat.ALL", WalletValues.QrImageFormat.ALL);
         wallet.put("WalletBulkTargetType.ALL", WalletValues.BulkTargetType.ALL);
         wallet.put("WalletCorporateAccountStatus.ALL", WalletValues.CorporateAccountStatus.ALL);
+        wallet.put("WALLET_CUSTOMER_PASSWORD_POLICY_CODES", WalletValues.CUSTOMER_PASSWORD_POLICY_CODES);
+        wallet.put("WALLET_CUSTOMER_CONTACT_FIELDS", WalletValues.CUSTOMER_CONTACT_FIELDS);
+        wallet.put("WALLET_PORTAL_AMOUNT_FIELDS", WalletPortalRoutes.AMOUNT_FIELDS);
         expected.put("wallet", wallet);
         Map<String, List<String>> bank = new LinkedHashMap<>();
         BankConnectValues.FILTERS.forEach((route, filters) -> bank.put("BANK_CONNECT_FILTERS." + route, filters));
@@ -304,7 +308,18 @@ class CatalogParityTest {
     void patternsMatchTheCatalog() throws IOException {
         assumeTrue(contracts != null, "contracts/products not found; outside the monorepo");
         Map<String, Map<String, String>> expected = new LinkedHashMap<>();
-        expected.put("wallet", Map.of("AMOUNT_PATTERN", WalletRoutes.AMOUNT_PATTERN.pattern()));
+        Map<String, String> walletPatterns = new LinkedHashMap<>();
+        walletPatterns.put("AMOUNT_PATTERN", WalletRoutes.AMOUNT_PATTERN.pattern());
+        walletPatterns.put("UUID_PATTERN", WalletRoutes.UUID_PATTERN.pattern());
+        walletPatterns.put("WALLET_CLIENT_INSTANCE_ID_PATTERN", WalletRoutes.CLIENT_INSTANCE_ID_PATTERN.pattern());
+        walletPatterns.put("WALLET_CLIENT_LABEL_PATTERN", WalletRoutes.CLIENT_LABEL_PATTERN.pattern());
+        walletPatterns.put("WALLET_LOCALE_PATTERN", WalletRoutes.LOCALE_PATTERN.pattern());
+        walletPatterns.put("WALLET_SESSION_CODE_PATTERN", WalletRoutes.SESSION_CODE_PATTERN.pattern());
+        walletPatterns.put("WALLET_PORTAL_ACTION_KEY_PATTERN", WalletPortalRoutes.ACTION_KEY_PATTERN.pattern());
+        walletPatterns.put("WALLET_PORTAL_ACTION_CODE_PATTERN", WalletPortalRoutes.ACTION_CODE_PATTERN.pattern());
+        walletPatterns.put("WALLET_PORTAL_PHONE_VERIFICATION_KEY_PATTERN",
+                WalletPortalRoutes.PHONE_VERIFICATION_KEY_PATTERN.pattern());
+        expected.put("wallet", walletPatterns);
         expected.put("bank-connect", Map.of(
                 "BANK_TRANSFER_IDEMPOTENCY_KEY_PATTERN", BankTransferRoutes.IDEMPOTENCY_KEY_PATTERN.pattern(),
                 "BANK_TRANSFER_PAYMENT_PURPOSE_PATTERN", BankTransferRoutes.PAYMENT_PURPOSE_PATTERN.pattern(),
@@ -342,6 +357,8 @@ class CatalogParityTest {
         assertRoutes("kyc", "KYC_ROUTES", KycRoutes.ROUTES);
         assertRoutes("identity", "IDENTITY_ROUTES", IdentityRoutes.ROUTES);
         assertRoutes("marketplace", "MARKETPLACE_ROUTES", MarketplaceRoutes.ROUTES);
+        // Last: skipped (assumption) while the catalog does not carry the portal table yet.
+        assertRoutes("wallet", "WALLET_PORTAL_ROUTES", WalletPortalRoutes.ROUTES);
     }
 
     /**
@@ -411,6 +428,39 @@ class CatalogParityTest {
         assertFalse(compared == 0, "no catalog constant group was compared");
     }
 
+    /**
+     * The wallet customer session value sets ({@code WalletCustomerSessionErrorCode} …) match the catalog's groups,
+     * name by name. Groups the catalog does not carry yet are skipped one by one.
+     */
+    @Test
+    @SuppressWarnings("unchecked")
+    void walletCustomerSessionValuesMatchTheCatalog() throws IOException, ReflectiveOperationException {
+        assumeTrue(contracts != null, "contracts/products not found; outside the monorepo");
+        Map<String, Class<?>> groups = new LinkedHashMap<>();
+        groups.put("WalletCustomerSessionRevokeReason", WalletValues.CustomerSessionRevokeReason.class);
+        groups.put("WalletCustomerSessionDeliveryChannel", WalletValues.CustomerSessionDeliveryChannel.class);
+        groups.put("WalletCustomerSessionOtpPurpose", WalletValues.CustomerSessionOtpPurpose.class);
+        groups.put("WalletCustomerEnrollmentStatus", WalletValues.CustomerEnrollmentStatus.class);
+        groups.put("WalletCustomerIdentityStatus", WalletValues.CustomerIdentityStatus.class);
+        groups.put("WalletCustomerAttachStatus", WalletValues.CustomerAttachStatus.class);
+        groups.put("WalletCustomerSessionErrorCode", WalletValues.CustomerSessionErrorCode.class);
+        Map<String, Map<String, Object>> catalog = section("wallet", "groups");
+        int compared = 0;
+        for (Map.Entry<String, Class<?>> constants : groups.entrySet()) {
+            Map<String, Object> group = catalog.get(constants.getKey());
+            if (group == null) {
+                continue;
+            }
+            Map<String, Object> values = (Map<String, Object>) group.get("values");
+            for (Map.Entry<String, Object> value : values.entrySet()) {
+                assertEquals(value.getValue(), constants.getValue().getField(value.getKey()).get(null),
+                        "wallet " + constants.getKey() + "." + value.getKey());
+            }
+            compared++;
+        }
+        assumeTrue(compared > 0, "the catalog carries no wallet customer session groups yet");
+    }
+
     @SuppressWarnings("unchecked")
     static void assertRoutes(String product, String groupName, Map<String, Route> table) throws IOException {
         Map<String, Object> group = section(product, "groups").get(groupName);
@@ -429,6 +479,9 @@ class CatalogParityTest {
                 assertEquals(rule, route.keyRule().wire(), label + " idempotencyKey");
             } else {
                 assertEquals(Boolean.TRUE.equals(key), route.idempotencyKey(), label + " idempotencyKey");
+                // Node: idempotencyKey false + idempotencyKeyOptional true = the key is accepted, not required.
+                assertEquals(Boolean.TRUE.equals(expected.get("idempotencyKeyOptional")),
+                        route.keyRule() == Route.KeyRule.OPTIONAL, label + " idempotencyKeyOptional");
             }
             if (expected.containsKey("stepUp")) {
                 assertEquals(expected.get("stepUp"), route.stepUp(), label + " stepUp");

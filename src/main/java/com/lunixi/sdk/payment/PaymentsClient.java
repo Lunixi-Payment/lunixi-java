@@ -95,6 +95,49 @@ public final class PaymentsClient {
     public Map<String, Object> refund(String id, String amount, String reason, String key) { positiveAmount(amount); return financial(id, "refund", amount, reason, key); }
     /** Refund the remaining balance without an amount field. */
     public Map<String, Object> refundRemaining(String id, String reason, String key) { return financial(id, "refund", null, reason, key); }
+    /**
+     * Refunds a captured LIVE payment to the buyer's wallet in your wallet program instead of the card
+     * ({@code POST /api/v1/payments/{id}/refund-to-wallet}, permission {@code payment:refund-to-wallet}, signed).
+     *
+     * <p>{@code request} takes only {@link RefundToWallet#FIELDS}: {@code amount} (positive minor-unit string; leave
+     * it out to refund the remaining refundable amount), {@code reason}, {@code programId} (leave it out when you run
+     * a single program) and {@code customerId} (your own id of the buyer — a STRONG match; without it only the phone
+     * recorded on the order is tried, a WEAK match). When no wallet user is found the refund goes to the card.
+     * Marketplace / split payments are refused. A payment paid WITH the wallet is refunded with {@link #refund} and
+     * only in full ({@link RefundToWallet#WALLET_PARTIAL_REFUND_UNSUPPORTED}).
+     *
+     * @param id      the payment intent id
+     * @param request the fields, or {@code null} / empty for the remaining amount
+     * @param key     required persisted idempotency key (16–128 ASCII characters, as {@link #refund})
+     * @return the gateway envelope (the payment, as {@link #refund})
+     * @throws ConfigurationException for an unknown field or an invalid value (nothing is sent)
+     */
+    public Map<String, Object> refundToWallet(String id, Map<String, ?> request, String key) {
+        String path = BASE + "/" + segment(id) + "/refund-to-wallet";
+        Map<String, Object> body = RefundToWallet.body(request, RefundToWallet.FIELDS, "refundToWallet");
+        return api.request("POST", path, body.isEmpty() ? null : body, mutation(key));
+    }
+
+    /**
+     * Read-only: can {@link #refundToWallet} be offered for this payment, to whom (masked) and how strong is the
+     * match ({@code POST /api/v1/payments/{id}/refund-to-wallet/eligibility}, same permission, signed, no
+     * idempotency key; a POST keeps {@code customerId} out of URLs and logs). {@code data}: {@code eligible},
+     * {@code matchedBy}, {@code matchStrength}, {@code maskedTarget}, {@code defaultDestination} (always
+     * {@code CARD}), {@code reason}. Nothing moves: the refund goes to the card unless {@link #refundToWallet} is
+     * called.
+     *
+     * @param id      the payment intent id
+     * @param request only {@link RefundToWallet#ELIGIBILITY_FIELDS} ({@code customerId}, {@code programId}), or
+     *                {@code null}
+     * @return the gateway envelope
+     */
+    public Map<String, Object> refundToWalletEligibility(String id, Map<String, ?> request) {
+        String path = BASE + "/" + segment(id) + "/refund-to-wallet/eligibility";
+        Map<String, Object> body = RefundToWallet.body(request, RefundToWallet.ELIGIBILITY_FIELDS,
+                "refundToWalletEligibility");
+        return api.request("POST", path, body, RequestOptions.builder().stepUp(true).build());
+    }
+
     /** Voids an uncaptured payment; on a {@code PROCESSING} payment with an open buyer request it cancels the request and the envelope's {@code code} is a {@link PaymentPendingActionCode}. */
     public Map<String, Object> voidPayment(String id, String key) { return api.request("POST", BASE + "/" + segment(id) + "/void", null, mutation(key)); }
     public Map<String, Object> refundSplit(String id, String amount, String reason, String key) {

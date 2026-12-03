@@ -66,8 +66,8 @@ class WalletClientTest {
     }
 
     @Test
-    void routeTableHasTheSixtyRoutes() {
-        assertEquals(60, WalletRoutes.ROUTES.size());
+    void routeTableHasTheSixtyFiveRoutes() {
+        assertEquals(65, WalletRoutes.ROUTES.size());
         Route complete = WalletRoutes.route("completeW2W");
         assertEquals("POST", complete.method());
         assertEquals("/api/v1/wallet/transfers/w2w/:operationId/complete", complete.path());
