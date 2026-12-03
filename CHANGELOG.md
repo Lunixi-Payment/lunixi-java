@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.3.1 — 2026-12-03
+
+- Same features as 2.3.0, which was tagged but not published to Maven Central: the publish workflow's upload request had no `User-Agent`, and Cloudflare in front of the Central Portal answers such requests with HTTP 403. The upload now sends one. No library change.
+
 ## 2.3.0 — 2026-12-03
 
 - Payments: refund to wallet. `payments().refundToWallet(id, request, key)` (`POST /api/v1/payments/{id}/refund-to-wallet`, permission `payment:refund-to-wallet`, signed, persisted idempotency key as `refund`; `request` only `amount` (positive minor-unit string, omitted = the remaining refundable amount), `reason`, `programId`, `customerId`; no wallet user found → the refund goes to the card; marketplace / split payments refused) and the read-only `payments().refundToWalletEligibility(id, request)` (`POST …/refund-to-wallet/eligibility`, no key; `customerId`, `programId`) → `eligible`, `matchedBy`, `matchStrength`, `maskedTarget`, `defaultDestination`, `reason`. Other fields are refused before sending (`ConfigurationException`). New `RefundToWallet` (`FIELDS`, `ELIGIBILITY_FIELDS`, `MatchStrength`, `MatchedBy`, `EligibilityReason`, `WALLET_PARTIAL_REFUND_UNSUPPORTED` = `payment.refund.wallet_partial_unsupported`: a payment paid with the wallet is refunded only in full).
