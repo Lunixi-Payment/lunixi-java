@@ -17,6 +17,8 @@ import com.lunixi.sdk.internal.CursorPages;
  * <p>Flow: {@link #listRates} (optional) → {@link #createQuote} → {@link #createOrder} with the quote id before
  * {@code quote.expiresAt} (the bank sets the validity, typically under two minutes; see {@code validForSeconds}). The
  * order is {@code SUBMITTED} and queued; follow it with {@link #getOrder}. There is no webhook for exchange orders.
+ * When you turned {@code FX_EXCHANGE} off for the connection the answer is 409
+ * {@link BankConnectErrorCode#CAPABILITY_DISABLED}.
  */
 public final class BankFxClient {
 

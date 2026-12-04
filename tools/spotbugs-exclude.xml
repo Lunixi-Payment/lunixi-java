@@ -30,6 +30,7 @@
   <Match><Class name="com.lunixi.sdk.bankconnect.BankAccountTransactionReceived"/><Method name="data"/><Bug pattern="EI_EXPOSE_REP"/></Match>
   <Match><Class name="com.lunixi.sdk.bankconnect.BankTransferWebhookData"/><Method name="data"/><Bug pattern="EI_EXPOSE_REP"/></Match>
   <Match><Class name="com.lunixi.sdk.bankconnect.BankPosDayClosed"/><Method name="data"/><Bug pattern="EI_EXPOSE_REP"/></Match>
+  <Match><Class name="com.lunixi.sdk.bankconnect.BankConnectionProviderChanged"/><Method name="data"/><Bug pattern="EI_EXPOSE_REP"/></Match>
   <Match><Class name="com.lunixi.sdk.insurance.InsuranceWebhookData"/><Method name="data"/><Bug pattern="EI_EXPOSE_REP"/></Match>
   <Match><Class name="com.lunixi.sdk.insurance.InsuranceLeadWebhookData"/><Method name="data"/><Bug pattern="EI_EXPOSE_REP"/></Match>
   <Match><Class name="com.lunixi.sdk.http.RoutePage"/><Method name="items"/><Bug pattern="EI_EXPOSE_REP"/></Match>

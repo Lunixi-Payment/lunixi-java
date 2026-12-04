@@ -15,12 +15,14 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import com.lunixi.sdk.bankconnect.BankConnectEvents;
 import com.lunixi.sdk.bankconnect.BankConnectValues;
+import com.lunixi.sdk.bankconnect.BankConnectionEvents;
 import com.lunixi.sdk.bankconnect.BankPosEvents;
 import com.lunixi.sdk.bankconnect.BankTransferEvents;
 import com.lunixi.sdk.bankconnect.BankTransferRoutes;
@@ -226,6 +228,12 @@ class CatalogParityTest {
         bank.put("BankPosEvents.ALL", BankPosEvents.ALL);
         bank.put("BankPosTransactionType.ALL", BankConnectValues.PosTransactionType.ALL);
         bank.put("BankPosRecordStatus.ALL", BankConnectValues.PosRecordStatus.ALL);
+        bank.put("BankProviderKind.ALL", BankConnectValues.ProviderKind.ALL);
+        bank.put("BankOnboardingMode.ALL", BankConnectValues.OnboardingMode.ALL);
+        bank.put("BankCapabilityStatus.ALL", BankConnectValues.CapabilityStatus.ALL);
+        bank.put("BankCapabilityStatusReason.ALL", BankConnectValues.CapabilityStatusReason.ALL);
+        bank.put("BANK_CONNECTION_EVENT_TYPES", BankConnectionEvents.ALL);
+        bank.put("BankConnectionEvents.ALL", BankConnectionEvents.ALL);
         expected.put("bank-connect", bank);
         Map<String, List<String>> sanction = new LinkedHashMap<>();
         SanctionRoutes.VALUE_SETS.forEach((field, values) -> sanction.put("SANCTION_VALUE_SETS." + field, values));
@@ -403,12 +411,22 @@ class CatalogParityTest {
         bank.put("BankPosTransactionSource", BankConnectValues.PosTransactionSource.class);
         bank.put("BankPosRecordStatus", BankConnectValues.PosRecordStatus.class);
         bank.put("BankPosDayStatus", BankConnectValues.PosDayStatus.class);
+        bank.put("BankProviderKind", BankConnectValues.ProviderKind.class);
+        bank.put("BankOnboardingMode", BankConnectValues.OnboardingMode.class);
+        bank.put("BankCapabilityStatus", BankConnectValues.CapabilityStatus.class);
+        bank.put("BankCapabilityStatusReason", BankConnectValues.CapabilityStatusReason.class);
         expected.put("bank-connect", bank);
+        // Compared once the catalog carries them; until then they are skipped without aborting the other groups.
+        Set<String> pending = Set.of("BankProviderKind", "BankOnboardingMode", "BankCapabilityStatus",
+                "BankCapabilityStatusReason");
         int compared = 0;
         for (Map.Entry<String, Map<String, Class<?>>> product : expected.entrySet()) {
             Map<String, Map<String, Object>> groups = section(product.getKey(), "groups");
             for (Map.Entry<String, Class<?>> constants : product.getValue().entrySet()) {
                 Map<String, Object> group = groups.get(constants.getKey());
+                if (group == null && pending.contains(constants.getKey())) {
+                    continue;
+                }
                 assumeTrue(group != null, product.getKey() + " has no " + constants.getKey() + " group");
                 Map<String, Object> values = (Map<String, Object>) group.get("values");
                 for (Map.Entry<String, Object> value : values.entrySet()) {

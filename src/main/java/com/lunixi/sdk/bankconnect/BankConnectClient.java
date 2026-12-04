@@ -78,7 +78,14 @@ public final class BankConnectClient {
         return listBanks(Map.of());
     }
 
-    /** The bank catalogue: whether each bank can be connected and what is read from it ({@code GET /banks}). */
+    /**
+     * The bank catalogue: whether each bank can be connected and what is read from it ({@code GET /banks}). Each
+     * bank's {@code providers} lists the ways it can be connected, the recommended one first ({@code providerCode},
+     * {@code displayName}, {@code kind} from {@link BankConnectValues.ProviderKind}, {@code capabilities},
+     * {@code onboardingMode} from {@link BankConnectValues.OnboardingMode}, {@code recommended}); it is empty for a
+     * {@code COMING_SOON} bank. The bank's own {@code capabilities} are the recommended provider's. The provider is
+     * chosen in the Lunixi dashboard.
+     */
     public BankConnectPage listBanks(Map<String, ?> filters) {
         return list("/banks", filters, "listBanks");
     }
@@ -95,7 +102,11 @@ public final class BankConnectClient {
 
     /**
      * Your bank connections, newest first ({@code GET /connections}). Filters: {@code limit}, {@code cursor},
-     * {@code status} (one value or a list of {@link BankConnectValues.ConnectionStatus}), {@code bankId}.
+     * {@code status} (one value or a list of {@link BankConnectValues.ConnectionStatus}), {@code bankId}. A connection
+     * carries {@code providerCode} and {@code providerDisplayName} when known, {@code capabilities} (only the features
+     * that are on) and {@code capabilityStatus}: one row per feature with {@code capability}, {@code status}
+     * ({@link BankConnectValues.CapabilityStatus}), {@code reason} ({@link BankConnectValues.CapabilityStatusReason})
+     * and {@code since}.
      */
     public BankConnectPage listConnections(Map<String, ?> filters) {
         return list("/connections", filters, "listConnections");

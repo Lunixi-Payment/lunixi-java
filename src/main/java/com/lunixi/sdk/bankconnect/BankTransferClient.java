@@ -26,7 +26,9 @@ import com.lunixi.sdk.internal.RequestOptions;
  * so {@link #create} answers {@code SUBMITTED} and the transfer is queued for the bank. Follow it with {@link #get}
  * or the {@link BankTransferEvents} webhooks. The rail (own account, same bank, FAST or EFT) is set when the transfer
  * is created ({@code transfer.plannedRail}); {@link #preview} shows it beforehand. Lunixi does not check the
- * balance — the bank decides. Bodies and filters are checked against {@link BankTransferRoutes} before sending.
+ * balance — the bank decides. Bodies and filters are checked against {@link BankTransferRoutes} before sending. When
+ * you turned {@code OUTGOING_TRANSFER} off for the connection the answer is 409
+ * {@link BankConnectErrorCode#CAPABILITY_DISABLED}.
  *
  * <p>The receiver is exactly one of ({@link BankTransferRoutes#RECEIVER_FIELDS}): {@code receiverIban} (a typed
  * IBAN), {@code recipientId} (a saved recipient, see {@link BankConnectClient#transferRecipients()}) or

@@ -323,4 +323,55 @@ class BankConnectClientTest {
         assertEquals("bank_account.*", BankConnectEvents.PATTERN);
         assertEquals("bank_transfer.*", BankTransferEvents.PATTERN);
     }
+
+    @Test
+    void readsTheProviderChangedWebhook() {
+        BankConnectionProviderChanged changed = BankConnectionProviderChanged.fromEvent(SignedWebhooks.verified(
+                "evt_pc", BankConnectionEvents.PROVIDER_CHANGED, "{\"previousConnectionId\":\"c_old\","
+                        + "\"connectionId\":\"c_new\",\"bankEftCode\":\"0134\",\"bankName\":\"Bank\","
+                        + "\"previousProviderCode\":\"AGGREGATOR_A\",\"providerCode\":\"BANK_B\","
+                        + "\"providerDisplayName\":null,\"status\":\"ACTIVE\",\"accountLinks\":["
+                        + "{\"fromAccountId\":\"a_old\",\"toAccountId\":\"a_new\",\"matchedBy\":\"IBAN\"},"
+                        + "{\"fromAccountId\":\"a_old2\",\"toAccountId\":\"a_new2\",\"matchedBy\":\"ACCOUNT_NUMBER\"}],"
+                        + "\"changedAt\":\"2026-12-04T10:00:00.000Z\",\"extra\":\"dropped\"}"));
+        assertEquals("evt_pc", changed.eventId());
+        assertEquals("c_old", changed.previousConnectionId());
+        assertEquals("c_new", changed.connectionId());
+        assertEquals("0134", changed.bankEftCode());
+        assertEquals("AGGREGATOR_A", changed.previousProviderCode());
+        assertEquals("BANK_B", changed.providerCode());
+        assertNull(changed.providerDisplayName());
+        assertEquals(BankConnectValues.ConnectionStatus.ACTIVE, changed.status());
+        assertEquals("2026-12-04T10:00:00.000Z", changed.changedAt());
+        assertEquals(List.of(
+                new BankConnectionProviderChanged.AccountLink("a_old", "a_new",
+                        BankConnectValues.AccountLinkMatchedBy.IBAN),
+                new BankConnectionProviderChanged.AccountLink("a_old2", "a_new2",
+                        BankConnectValues.AccountLinkMatchedBy.ACCOUNT_NUMBER)), changed.accountLinks());
+        assertFalse(changed.data().containsKey("extra"), "only allow-listed fields are kept");
+
+        BankConnectionProviderChanged empty = BankConnectionProviderChanged.fromEvent(SignedWebhooks.verified(
+                "evt_pc2", BankConnectionEvents.PROVIDER_CHANGED, "{\"connectionId\":\"c_new\",\"accountLinks\":[]}"));
+        assertTrue(empty.accountLinks().isEmpty());
+        assertNull(empty.previousConnectionId());
+
+        assertThrows(WebhookVerificationException.class, () -> BankConnectionProviderChanged.fromEvent(
+                SignedWebhooks.verified("evt_day", BankPosEvents.DAY_CLOSED, "{\"connectionId\":\"c1\"}")));
+        assertEquals("bank_connection.*", BankConnectionEvents.PATTERN);
+        assertEquals(List.of("bank_connection.provider_changed"), BankConnectionEvents.ALL);
+    }
+
+    @Test
+    void providerChoiceValuesAreTheGatewayValues() {
+        assertEquals(List.of("BANK_DIRECT", "AGGREGATOR", "SIMULATOR"), BankConnectValues.ProviderKind.ALL);
+        assertEquals(List.of("MANUAL", "API"), BankConnectValues.OnboardingMode.ALL);
+        assertEquals(List.of("ENABLED", "DISABLED", "SETUP_REQUIRED", "BANK_DENIED", "UNAVAILABLE"),
+                BankConnectValues.CapabilityStatus.ALL);
+        assertEquals(List.of("merchant_disabled", "credential_fields", "signing_certificate", "provider_denied",
+                "not_supported_by_provider"), BankConnectValues.CapabilityStatusReason.ALL);
+        assertEquals("provider_migrated", BankConnectValues.ConnectionStatusReason.PROVIDER_MIGRATED);
+        assertEquals(List.of("IBAN", "ACCOUNT_NUMBER"), BankConnectValues.AccountLinkMatchedBy.ALL);
+        assertEquals(List.of("bank_connect.capability.disabled", "bank_connect.capability.in_use_by_collection",
+                "bank_connect.connection.provider_not_available"), BankConnectErrorCode.ALL);
+    }
 }

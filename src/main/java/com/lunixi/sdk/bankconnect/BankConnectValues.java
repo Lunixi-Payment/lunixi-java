@@ -116,10 +116,12 @@ public final class BankConnectValues {
     }
 
     /**
-     * What a bank or a connection offers ({@code capabilities}). {@code OUTGOING_TRANSFER} and {@code FX_EXCHANGE}:
-     * the connection can send transfers ({@link BankConnectClient#transfers()}) and exchange currency
-     * ({@link BankConnectClient#fx()}). {@code POS_ACQUIRING}: the bank's merchant (POS) records are read
-     * ({@link BankConnectClient#posAccounts()}); it cannot be turned off.
+     * What a bank, a bank's provider or a connection offers ({@code capabilities}). {@code OUTGOING_TRANSFER} and
+     * {@code FX_EXCHANGE}: the connection can send transfers ({@link BankConnectClient#transfers()}) and exchange
+     * currency ({@link BankConnectClient#fx()}). {@code POS_ACQUIRING}: the bank's merchant (POS) records are read
+     * ({@link BankConnectClient#posAccounts()}); it can be turned off like the other features. A connection's
+     * {@code capabilities} lists only the features that are on ({@link CapabilityStatus#ENABLED}); its
+     * {@code capabilityStatus} says why the others are not. Features are turned on and off in the Lunixi dashboard.
      */
     public static final class Capability {
         public static final String ACCOUNT_LIST = "ACCOUNT_LIST";
@@ -132,6 +134,96 @@ public final class BankConnectValues {
                 FX_EXCHANGE, POS_ACQUIRING);
 
         private Capability() {
+        }
+    }
+
+    /**
+     * What kind of provider connects a bank ({@code kind} of a bank's {@code providers[]}): the bank's own channel
+     * ({@code BANK_DIRECT}), an aggregator ({@code AGGREGATOR}) or the test bank ({@code SIMULATOR}). A later release
+     * may add kinds; keep an unknown one.
+     */
+    public static final class ProviderKind {
+        public static final String BANK_DIRECT = "BANK_DIRECT";
+        public static final String AGGREGATOR = "AGGREGATOR";
+        public static final String SIMULATOR = "SIMULATOR";
+        public static final List<String> ALL = List.of(BANK_DIRECT, AGGREGATOR, SIMULATOR);
+
+        private ProviderKind() {
+        }
+    }
+
+    /**
+     * How a connection through a provider is set up ({@code onboardingMode} of a bank's {@code providers[]}):
+     * {@code MANUAL} (set up through the bank or a branch) or {@code API} (you enter the provider's credentials in the
+     * dashboard).
+     */
+    public static final class OnboardingMode {
+        public static final String MANUAL = "MANUAL";
+        public static final String API = "API";
+        public static final List<String> ALL = List.of(MANUAL, API);
+
+        private OnboardingMode() {
+        }
+    }
+
+    /**
+     * State of one feature of a connection ({@code status} of a connection's {@code capabilityStatus[]}, one row per
+     * feature: {@code capability}, {@code status}, optional {@code reason} and {@code since}). {@code DISABLED}: you
+     * turned it off. {@code SETUP_REQUIRED}: the credentials or the signing certificate do not cover it yet.
+     * {@code BANK_DENIED}: the bank refused access to it; the other features keep working. {@code UNAVAILABLE}: the
+     * connection's provider does not offer it. A later release may add states; treat an unknown one as not enabled.
+     */
+    public static final class CapabilityStatus {
+        public static final String ENABLED = "ENABLED";
+        public static final String DISABLED = "DISABLED";
+        public static final String SETUP_REQUIRED = "SETUP_REQUIRED";
+        public static final String BANK_DENIED = "BANK_DENIED";
+        public static final String UNAVAILABLE = "UNAVAILABLE";
+        public static final List<String> ALL = List.of(ENABLED, DISABLED, SETUP_REQUIRED, BANK_DENIED, UNAVAILABLE);
+
+        private CapabilityStatus() {
+        }
+    }
+
+    /**
+     * Why a feature of a connection is not enabled ({@code reason} of {@code capabilityStatus[]}):
+     * {@code merchant_disabled} ({@code DISABLED}), {@code credential_fields} and {@code signing_certificate}
+     * ({@code SETUP_REQUIRED}), {@code provider_denied} ({@code BANK_DENIED}), {@code not_supported_by_provider}
+     * ({@code UNAVAILABLE}). A later release may add codes; keep an unknown one.
+     */
+    public static final class CapabilityStatusReason {
+        public static final String MERCHANT_DISABLED = "merchant_disabled";
+        public static final String CREDENTIAL_FIELDS = "credential_fields";
+        public static final String SIGNING_CERTIFICATE = "signing_certificate";
+        public static final String PROVIDER_DENIED = "provider_denied";
+        public static final String NOT_SUPPORTED_BY_PROVIDER = "not_supported_by_provider";
+        public static final List<String> ALL = List.of(MERCHANT_DISABLED, CREDENTIAL_FIELDS, SIGNING_CERTIFICATE,
+                PROVIDER_DENIED, NOT_SUPPORTED_BY_PROVIDER);
+
+        private CapabilityStatusReason() {
+        }
+    }
+
+    /**
+     * Codes of a connection's {@code statusReasonCode} that the SDK names; the field carries other short codes too, keep
+     * an unknown one. {@code provider_migrated}: the connection was moved to another provider and is
+     * {@code DISCONNECTED}; the new connection is announced by {@link BankConnectionEvents#PROVIDER_CHANGED}.
+     */
+    public static final class ConnectionStatusReason {
+        public static final String PROVIDER_MIGRATED = "provider_migrated";
+        public static final List<String> ALL = List.of(PROVIDER_MIGRATED);
+
+        private ConnectionStatusReason() {
+        }
+    }
+
+    /** How an account of the previous connection was matched to the new one ({@code matchedBy} of an account link). */
+    public static final class AccountLinkMatchedBy {
+        public static final String IBAN = "IBAN";
+        public static final String ACCOUNT_NUMBER = "ACCOUNT_NUMBER";
+        public static final List<String> ALL = List.of(IBAN, ACCOUNT_NUMBER);
+
+        private AccountLinkMatchedBy() {
         }
     }
 
