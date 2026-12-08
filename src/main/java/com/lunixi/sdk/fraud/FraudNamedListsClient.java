@@ -179,12 +179,13 @@ public final class FraudNamedListsClient {
             Boolean dryRun) {
         String target = listPath(listId) + "/items";
         String actor = UkClaimRequest.actorId(actorId, ACTOR);
-        callSize(items == null ? 0 : items.size(), "items");
-        for (int index = 0; index < items.size(); index++) {
-            item(items.get(index), "items[" + index + "]");
+        List<? extends Map<String, ?>> rows = items == null ? List.of() : items;
+        callSize(rows.size(), "items");
+        for (int index = 0; index < rows.size(); index++) {
+            item(rows.get(index), "items[" + index + "]");
         }
         Map<String, Object> body = new LinkedHashMap<>();
-        body.put("items", items);
+        body.put("items", rows);
         if (dryRun != null) {
             body.put("dryRun", dryRun);
         }

@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.5.1 — 2026-12-08
+
+- Same features as 2.5.0, which was tagged but not published to Maven Central: the CI SpotBugs check stopped it. `FraudNamedListsClient.addItems` treats a missing item list as empty before its size check (the call is still refused), and `IdentityAgentMandateRequest.productContexts` / `recipientRefs` keep their own copy of the given list.
+
 ## 2.5.0 — 2026-12-08
 
 - Fraud: named lists (`/api/v1/fraud/named-lists`), referenced in rule values as `@list:<slug>`; changes reach decisions within seconds without republishing the flow. `fraud().namedLists().list(includeArchived)`, `create(list, actorId)`, `update(listId, changes, actorId)`, `archive(listId, actorId)`, `listItems(listId, limit, offset, search)`, `addItems(listId, items, actorId, dryRun)`, `removeItems(listId, values, itemIds, actorId)`. Needs the `fraud:manage_lists` permission. Writes send `actorId` as `X-Actor-Id` (the person making the change, written to the audit log; 1-64 characters of letters, digits and `. _ @ + -`, checked before sending). `addItems` takes up to 5,000 values per call and returns a `verdict` per row (`new`, `already_listed`, `duplicate_in_request`, `invalid` with a `reason`); a dry run writes nothing. Unknown fields, a bad slug or value kind, a list id that is not a UUID and over-long texts are rejected before sending. New `NamedListValues` (`VALUE_KINDS`, `PERSONAL_DATA_KINDS`, `ITEM_VERDICTS`, `ITEM_REASONS`, `SCOPES`, `STATUSES`, `CREATE_FIELDS`, `UPDATE_FIELDS`, `ITEM_FIELDS`, `REMOVE_FIELDS`, `REFERENCE_PREFIX`, `SLUG_PATTERN`, `MAX_*` limits); invalid input throws `ConfigurationException`.

@@ -1,6 +1,7 @@
 package com.lunixi.sdk.identity;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -82,7 +83,7 @@ public final class IdentityAgentMandateRequest {
      * @return this request
      */
     public IdentityAgentMandateRequest productContexts(List<String> productContexts) {
-        this.productContexts = productContexts;
+        this.productContexts = productContexts == null ? null : new ArrayList<>(productContexts);
         this.scope = true;
         return this;
     }
@@ -92,7 +93,7 @@ public final class IdentityAgentMandateRequest {
      * @return this request
      */
     public IdentityAgentMandateRequest recipientRefs(List<String> recipientRefs) {
-        this.recipientRefs = recipientRefs;
+        this.recipientRefs = recipientRefs == null ? null : new ArrayList<>(recipientRefs);
         this.scope = true;
         return this;
     }
