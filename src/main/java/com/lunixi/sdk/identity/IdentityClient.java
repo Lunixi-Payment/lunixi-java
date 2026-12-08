@@ -26,7 +26,8 @@ import com.lunixi.sdk.internal.RouteRequest;
  * a {@link RoutePage}.
  *
  * <p>{@link #agents()} verifies an agent that called your API or MCP tool without a browser;
- * {@link #agentMandates()} records what a user allowed an agent to do.
+ * {@link #agentMandates()} records what a user allowed an agent to do; {@link #agentConfirmationKeys()} registers the
+ * passkeys that let the user confirm a mandate or a held amount.
  */
 public final class IdentityClient {
 
@@ -36,6 +37,7 @@ public final class IdentityClient {
     private final RouteRequest routes;
     private final IdentityAgentsClient agents;
     private final IdentityAgentMandatesClient agentMandates;
+    private final IdentityAgentConfirmationKeysClient agentConfirmationKeys;
 
     /**
      * @param api the gateway client
@@ -44,6 +46,7 @@ public final class IdentityClient {
         this.routes = new RouteRequest(api, IdentityRoutes.ROUTES);
         this.agents = new IdentityAgentsClient(routes);
         this.agentMandates = new IdentityAgentMandatesClient(routes);
+        this.agentConfirmationKeys = new IdentityAgentConfirmationKeysClient(routes);
     }
 
     /** @return agent verification without a browser ({@code POST /api/v1/identity/agents/verify}) */
@@ -54,6 +57,11 @@ public final class IdentityClient {
     /** @return agent mandates ({@code /api/v1/identity/agent-mandates}) */
     public IdentityAgentMandatesClient agentMandates() {
         return agentMandates;
+    }
+
+    /** @return user confirmation keys ({@code /api/v1/identity/agent-confirmation-keys}) */
+    public IdentityAgentConfirmationKeysClient agentConfirmationKeys() {
+        return agentConfirmationKeys;
     }
 
     /**

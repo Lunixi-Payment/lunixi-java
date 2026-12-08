@@ -8,10 +8,15 @@ package com.lunixi.sdk.identity;
  * IdentityAgentHttpSignature.of(request.getMethod(), request.getServerName(), request.getRequestURI())
  *         .signature(request.getHeader("Signature"))
  *         .signatureInput(request.getHeader("Signature-Input"))
- *         .signatureAgent(request.getHeader("Signature-Agent"));
+ *         .signatureAgent(request.getHeader("Signature-Agent"))
+ *         // When the signature covers the request body:
+ *         .contentDigest(request.getHeader("Content-Digest"))
+ *         .bodyDigest(IdentityAgentsClient.contentDigest(bodyBytes));
  * </pre>
  *
- * <p>{@link #toString()} never prints the headers.
+ * <p>The raw body is never sent: {@code bodyDigest} is the digest you computed over the body you received. The answer
+ * then carries {@code bodyBound} (true when the verified signature covers {@code content-digest} and that header
+ * matches your digest) and, when bound, {@code bodyDigestAlgorithm}. {@link #toString()} never prints the headers.
  */
 public final class IdentityAgentHttpSignature {
 
@@ -22,6 +27,8 @@ public final class IdentityAgentHttpSignature {
     String signatureInput;
     String signatureAgent;
     String query;
+    String contentDigest;
+    String bodyDigest;
 
     private IdentityAgentHttpSignature(String method, String authority, String path) {
         this.method = method;
@@ -73,6 +80,27 @@ public final class IdentityAgentHttpSignature {
      */
     public IdentityAgentHttpSignature query(String query) {
         this.query = query;
+        return this;
+    }
+
+    /**
+     * @param contentDigest the {@code Content-Digest} header, as received (at most 8192 characters); required by the
+     *                      server when the signature covers {@code content-digest}
+     * @return this signature
+     */
+    public IdentityAgentHttpSignature contentDigest(String contentDigest) {
+        this.contentDigest = contentDigest;
+        return this;
+    }
+
+    /**
+     * @param bodyDigest the digest you computed over the body you received, one member in {@code Content-Digest}
+     *                   syntax ({@code sha-256=:<base64>:} or {@code sha-512=:<base64>:}, at most 160 characters);
+     *                   {@link IdentityAgentsClient#contentDigest(byte[])} builds it
+     * @return this signature
+     */
+    public IdentityAgentHttpSignature bodyDigest(String bodyDigest) {
+        this.bodyDigest = bodyDigest;
         return this;
     }
 

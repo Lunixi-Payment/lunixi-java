@@ -319,6 +319,120 @@ Map<String, Object> evidence = client.identity().agents().verify(
 - Mandates: `get(id)`, `list(IdentityAgentMandateFilter.create().status("active").limit(50))`, `iterate(filter)`, `revoke(id, reason)`. A mandate that is not yours throws `LunixiApiException` with status 404 and code `identity.agent_mandate.not_found` (`IdentityAgentValues.ErrorCode`).
 - Error messages name the field, never its value: signature headers and customer references stay out of them.
 
+#### Action scope and two-step reservation
+
+A mandate can list what the agent may do (`actions`, codes from `IdentityAgentValues.ACTIONS` such as `transfer.fast` or `account.transactions_read`, or your own `custom:<name>`), which tools it may call (`tools`), on which host (`audience`), how much per time window (`velocity`) and above which amount the user must confirm (`confirmationAbove`). Mandates without these fields behave as before.
+
+```java
+Map<String, Object> mandate = client.identity().agentMandates().create(
+        IdentityAgentMandateRequest.create("customer-42", "agent.example")
+                .limits("50000", "200000", "TRY")
+                .actions(List.of(
+                        IdentityAgentMandateAction.create("transfer.fast")
+                                .perTransactionMax("25000").recipientRefs(List.of("payee-001")),
+                        IdentityAgentMandateAction.create("account.transactions_read")
+                                .accountRefs(List.of("account-001")).lookbackDays(90)))
+                .tools(List.of("create_transfer", "read_transactions"))
+                .velocity(List.of(IdentityAgentMandateVelocity.create(86_400).maxCount(5)))
+                .confirmationAbove("20000")
+                .validUntil(Instant.now().plus(Duration.ofDays(30))));
+```
+
+To debit only when your tool really ran, hold the amount first, then confirm or give it back:
+
+```java
+Map<String, Object> toolArguments = Map.of("amount", "12500", "currency", "TRY", "recipient", "payee-001");
+String digest = IdentityAgentsClient.argumentsDigest(toolArguments);   // "sha256:…"
+
+Map<String, Object> evidence = client.identity().agents().verify(
+        IdentityAgentVerifyRequest.create("mcp", "order-42-attempt-1")
+                .httpSignature(signature)
+                .mandate((String) mandate.get("id"), "12500", "TRY")
+                .subjectRef("customer-42")
+                .toolName("create_transfer").recipientRef("payee-001")
+                .action("transfer.fast")
+                .argumentsDigest(digest)
+                .reserve(true).reserveTtlSeconds(120));
+Map<String, Object> hold = (Map<String, Object>) evidence.get("mandateReservation");
+String reservationId = (String) hold.get("reservationId");   // only when hold.performed and outcome allowed
+
+try {
+    runYourTransferTool(toolArguments);
+    client.identity().agents().commitReservation(reservationId,
+            IdentityAgentReservationCommit.create("order-42-commit-1").amount("12500").argumentsDigest(digest));
+} catch (RuntimeException toolFailed) {
+    client.identity().agents().releaseReservation(reservationId, "order-42-release-1");
+    throw toolFailed;
+}
+```
+
+- `reserve(true)` and `consume(true)` cannot be combined; `reserveTtlSeconds` (10-900, default 300) needs `reserve(true)`. A hold that is neither committed nor released is given back when it expires.
+- Commit and release answer `outcome` (`committed`, `released`, or why not: `reservation_expired`, `reservation_committed`, `reservation_released`, `amount_mismatch`, `arguments_mismatch`) with `applied`. A committed hold is never reversed. A reservation that is not found throws `LunixiApiException` with status 404 and code `identity.agent_mandate.reservation_not_found`.
+- With `action`, `amount` is no longer required with a mandate: actions that move no money (`account.balance_read`) send none. The context may carry `accountRef`, `lookbackDays` (0-3660), `instrumentRef` and `institutionRef` for actions limited by data scope or by an allow-list.
+- `argumentsDigest(value)` is `sha256:` and the hex SHA-256 of the canonical JSON (RFC 8785) of the value; members are sorted, so key order does not matter. Whole numbers only (decided by value: `1.0` is `1`; a fraction is refused): pass amounts and decimals as strings, or it throws `ConfigurationException`.
+- The mandate is evidence: it does not start or stop a payment. Your own rule decides.
+
+#### User confirmation with a passkey
+
+When a mandate asks for the user's confirmation (an action marked `requiresConfirmation`, or an amount above `confirmationAbove`), the user confirms with a passkey on your own domain. Register the passkey's public key once, get a single-use challenge, let your page run the passkey prompt, then send the assertion.
+
+```java
+// Once, after the user created a passkey on your page: register its public key (a JWK).
+client.identity().agentConfirmationKeys().register(IdentityAgentConfirmationKeyRequest.create(
+        "customer-42", credentialId, Map.of("kty", "EC", "crv", "P-256", "x", x, "y", y), "ES256",
+        "shop.example.com"));
+
+// A held amount, in three steps: reserve (verify with reserve(true)) → confirm → your tool → commit.
+IdentityAgentsClient agents = client.identity().agents();
+Map<String, Object> challenge = agents.createReservationConfirmationChallenge(reservationId);
+// Your page calls navigator.credentials.get({ publicKey: { challenge: <challenge.challenge, base64url-decoded>,
+// rpId: "shop.example.com", allowCredentials: [...] } }) and posts the result back to your server.
+Map<String, Object> confirmed = agents.confirmReservation(reservationId, "order-42-confirm-1",
+        IdentityAgentConfirmation.webauthn((String) challenge.get("challengeId"),
+                credentialId, clientDataJSON, authenticatorData, signature));   // all base64url
+if (!"confirmed".equals(confirmed.get("outcome"))) {
+    // confirmation_invalid (see confirmationReason), reservation_expired, …: do not run the tool.
+    agents.releaseReservation(reservationId, "order-42-release-1");
+    return;
+}
+try {
+    runYourTransferTool(toolArguments);
+    // The hold is confirmed: the commit needs no assertion.
+    agents.commitReservation(reservationId,
+            IdentityAgentReservationCommit.create("order-42-commit-1").amount("12500").argumentsDigest(digest));
+} catch (RuntimeException toolFailed) {
+    agents.releaseReservation(reservationId, "order-42-release-1");   // the amount comes back
+    throw toolFailed;
+}
+```
+
+- `confirmReservation` verifies the assertion and records it on the hold; the hold stays `reserved` (same expiry) and can still be released. Its `outcome` is `confirmed` (already confirmed: `confirmed` with `applied` false), `confirmation_invalid` with `confirmationReason`, `reservation_expired`, `reservation_committed` or `reservation_released`. You can also send the assertion directly with the commit (`IdentityAgentReservationCommit.confirmation(...)`).
+- Commit, confirm and release answers always carry `userConfirmed` (a verified confirmation is recorded on the hold). When the mandate itself was confirmed with a passkey, a verify that debits or holds reads `agent.mandate.userConfirmed: true`; that is not a confirmation of this use.
+
+- A mandate itself can be confirmed: `agentMandates().createConfirmationChallenge(request)` with the exact request you will create, then `agentMandates().create(request.confirmation(...))`. The mandate then reads `userConfirmation` (`method` `passkey`, `confirmed`, `confirmedAt`, `credentialIdHash`). An assertion that does not verify is 400 `identity.agent_mandate.confirmation_invalid` with `details.reason` (`IdentityAgentValues.CONFIRMATION_REASON_CODES`).
+- When a hold needs confirmation, a commit without it answers `confirmation_required` and the hold stays open; a one-step debit (`consume(true)`) is refused with `confirmation_required`, so use reserve → confirm → commit.
+- `agentConfirmationKeys().list(IdentityAgentConfirmationKeyFilter.create("customer-42").status("active"))` (the customer id travels in the body), `revoke(keyId)`. The public key and the raw credential id are never returned.
+- `agentMandates().listReservations(mandateId, IdentityAgentReservationFilter.create().status("reserved"))` lists a mandate's holds with their state.
+- The SDK checks the shape and sizes of the assertion only; Lunixi verifies it against the registered key.
+
+#### Body binding, policy recommendation and verification records
+
+If the agent's signature covers the request body (`content-digest`), forward the `Content-Digest` header and the digest of the body you received; the raw body is never sent:
+
+```java
+byte[] body = request.getInputStream().readAllBytes();
+IdentityAgentHttpSignature signature = IdentityAgentHttpSignature.of("POST", "shop.example.com", "/mcp")
+        .signature(request.getHeader("Signature"))
+        .signatureInput(request.getHeader("Signature-Input"))
+        .signatureAgent(request.getHeader("Signature-Agent"))
+        .contentDigest(request.getHeader("Content-Digest"))
+        .bodyDigest(IdentityAgentsClient.contentDigest(body));   // "sha-256=:<base64>:"
+```
+
+- The answer carries `bodyBound` (and `bodyDigestAlgorithm` when bound). `contentDigest(body)` hashes bytes as they are and a string as UTF-8.
+- When you chose an agent policy in the panel (`strict`, `balanced` or `observe`), verify answers carry `recommendation` (`decision` `allow`, `deny` or `require_confirmation`, `reasonCodes`, `policy`, `policyVersion`; with `observe` also `wouldDecide`). It is advice about the agent's call: it never starts or stops a payment and is not a fraud decision; your own rule still decides. A hold made by the call stays held until you release it. `agents().getPolicy()` reads the chosen policy (changed in the panel only).
+- `agents().listVerifications(IdentityAgentVerificationFilter.create().recommendation("deny").createdFrom(from))` and `agents().getVerification(verificationId)` read the durable record of every verification; a record that is not found throws with status 404 and code `identity.agent_verification.not_found`.
+
 ## Marketplace
 
 `client.marketplace()` splits a payment across sub-dealers and manages them. The split charges (`createCheckoutIntent`, `chargeMarketplaceCard2d`, `chargeMarketplaceCard3d`, and the raw `chargeMarketplaceCard`) go to `/api/v1/payments/marketplace/*`, signed, with an optional `Idempotency-Key`. Pass one leg per sub-dealer, `{subDealerId, amountMinor, scenario?}`, and the `multiSellerPolicy` (`ALL_OR_NOTHING` by default); the legs must add up to `amount`, and a card charge needs `amount`, `currency`, `orderId`, `card` and the order details (`buyer`, `billingAddress`, at least one basket item; `shippingAddress` for a `PHYSICAL` item); a checkout intent needs the order details too, `buyer.ip` may be left out there. Card data is sent as given and never put in an error message. A checkout answer without a token or form throws `LunixiApiException`.

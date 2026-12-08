@@ -49,7 +49,7 @@ class IdentityClientTest {
 
     @Test
     void routesAreBearerOnly() {
-        assertEquals(13, IdentityRoutes.ROUTES.size());
+        assertEquals(25, IdentityRoutes.ROUTES.size());
         IdentityRoutes.ROUTES.forEach((name, route) -> {
             assertFalse(route.stepUp(), name);
             assertFalse(route.idempotencyKey(), name);

@@ -78,6 +78,26 @@ public final class FraudDecision {
         return strings("tags");
     }
 
+    /**
+     * Request fields that were missing and the check family that is weaker without each. Informational only: a warning
+     * never changes the decision.
+     *
+     * @return the warnings, empty when the response carried none
+     */
+    public List<FraudDecisionWarning> warnings() {
+        Object value = data.get("warnings");
+        if (!(value instanceof List)) {
+            return List.of();
+        }
+        List<FraudDecisionWarning> out = new ArrayList<>();
+        for (Object item : (List<?>) value) {
+            if (item instanceof Map) {
+                out.add(FraudDecisionWarning.of((Map<?, ?>) item));
+            }
+        }
+        return Collections.unmodifiableList(out);
+    }
+
     /** @return how long the evaluation took, in milliseconds */
     public Optional<Long> latencyMs() {
         Object value = data.get("latencyMs");

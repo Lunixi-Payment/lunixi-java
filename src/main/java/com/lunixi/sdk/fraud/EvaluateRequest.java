@@ -72,6 +72,7 @@ public final class EvaluateRequest {
             "billPayment",
             "loanApplication",
             "payout",
+            "pointOfSale",
             "customer",
             "device",
             "session",
@@ -135,6 +136,8 @@ public final class EvaluateRequest {
             assertBounded(String.valueOf(value), field, FraudTaxonomy.SUBJECT_ID_MAX_LENGTH);
         } else if ("subMerchantRef".equals(field)) {
             assertSubMerchantRef(String.valueOf(value));
+        } else if ("pointOfSale".equals(field)) {
+            assertPointOfSale(value);
         }
         body.put(field, value);
         return this;
@@ -293,6 +296,22 @@ public final class EvaluateRequest {
     }
 
     /**
+     * Card-present (physical POS) details, sent with {@link FraudTaxonomy.Channel#CARD_PRESENT}. Keys are listed in
+     * {@link CardPresentValues#POINT_OF_SALE_FIELDS}; every key is optional.
+     *
+     * <p>Only the key set is checked here. A value outside a dictionary is dropped by the service and the decision
+     * still runs, so a terminal's unexpected value does not fail the payment. An unknown key throws, which also keeps
+     * raw card data (number, track, PIN, CVV) out of the request.
+     *
+     * @param pointOfSale the card-present details
+     * @return this request
+     * @throws ConfigurationException when a key is unknown
+     */
+    public EvaluateRequest pointOfSale(Map<String, Object> pointOfSale) {
+        return set("pointOfSale", pointOfSale);
+    }
+
+    /**
      * @param customer the customer signals
      * @return this request
      */
@@ -377,6 +396,36 @@ public final class EvaluateRequest {
                                 + "' must not contain control characters.");
             }
         }
+    }
+
+    private static void assertPointOfSale(Object value) {
+        Map<?, ?> pointOfSale = assertKeys(value, "pointOfSale", CardPresentValues.POINT_OF_SALE_FIELDS);
+        Object location = pointOfSale.get("terminalLocation");
+        if (location != null) {
+            assertKeys(location, "pointOfSale.terminalLocation", CardPresentValues.POINT_OF_SALE_LOCATION_FIELDS);
+        }
+        Object original = pointOfSale.get("original");
+        if (original != null) {
+            assertKeys(original, "pointOfSale.original", CardPresentValues.POINT_OF_SALE_ORIGINAL_FIELDS);
+        }
+    }
+
+    private static Map<?, ?> assertKeys(Object value, String path, List<String> allowed) {
+        if (!(value instanceof Map<?, ?> map)) {
+            throw new ConfigurationException("'" + path + "' bir nesne olmalı / '" + path + "' must be an object.");
+        }
+        List<String> unknown = new ArrayList<>();
+        for (Object key : map.keySet()) {
+            if (!allowed.contains(String.valueOf(key))) {
+                unknown.add(String.valueOf(key));
+            }
+        }
+        if (!unknown.isEmpty()) {
+            throw new ConfigurationException("'" + path + "' içinde bilinmeyen anahtar / unknown key(s) in '" + path
+                    + "': " + String.join(", ", unknown) + ". Never send a card number, track data, PIN or CVV;"
+                    + " identify the card with payment.cardFingerprint.");
+        }
+        return map;
     }
 
     private static void assertSubMerchantRef(String value) {

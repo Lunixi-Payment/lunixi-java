@@ -27,14 +27,16 @@ public final class FraudTaxonomy {
     /**
      * The channel a request came through.
      *
-     * <p>Only these two may be declared from outside. The platform's own
+     * <p>Only these may be declared from outside. The platform's own
      * channels are not declarable.
      */
     public enum Channel {
         /** Your own form or app, with the Lunixi client SDK collecting signals. */
         MERCHANT_FORM("merchant_form"),
         /** Server-to-server: you ask for a decision and apply it in your own flow. */
-        STANDALONE_API("standalone_api");
+        STANDALONE_API("standalone_api"),
+        /** A physical POS transaction; terminal details travel in {@code pointOfSale}. */
+        CARD_PRESENT("card_present");
 
         private final String wireValue;
 
@@ -100,7 +102,19 @@ public final class FraudTaxonomy {
         AGENT_TOPUP("agent_topup"),
         BANK_TRANSFER_TOPUP("bank_transfer_topup"),
         OUTBOUND_TRANSFER("outbound_transfer"),
-        INBOUND_TRANSFER("inbound_transfer");
+        INBOUND_TRANSFER("inbound_transfer"),
+        /** Sale at the terminal. */
+        POS_SALE("pos_sale"),
+        /** Pre-authorization opened at the terminal. */
+        POS_PREAUTH("pos_preauth"),
+        /** Pre-authorization close (final capture). */
+        POS_PREAUTH_CLOSE("pos_preauth_close"),
+        /** Void before end of day. */
+        POS_VOID("pos_void"),
+        /** Refund tied to a sale. */
+        POS_REFUND("pos_refund"),
+        /** Refund not tied to any sale. */
+        POS_UNMATCHED_REFUND("pos_unmatched_refund");
 
         private final String wireValue;
 

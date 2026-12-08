@@ -13,7 +13,23 @@ import java.util.List;
  *         .actorId("assistant-01")
  *         .limits("50000", "200000", "TRY")
  *         .validUntil(Instant.now().plus(Duration.ofDays(30)));
+ *
+ * // Scoped to actions, tools and time windows:
+ * IdentityAgentMandateRequest.create("customer-42", "agent.example")
+ *         .limits("50000", "200000", "TRY")
+ *         .actions(List.of(IdentityAgentMandateAction.create("transfer.fast").perTransactionMax("25000")))
+ *         .tools(List.of("create_transfer"))
+ *         .audience("mcp.example.com")
+ *         .velocity(List.of(IdentityAgentMandateVelocity.create(86_400).maxCount(5)))
+ *         .confirmationAbove("20000")
+ *         .validUntil(Instant.now().plus(Duration.ofDays(30)));
  * </pre>
+ *
+ * <p>With the user's confirmation: send the request to
+ * {@link IdentityAgentMandatesClient#createConfirmationChallenge(IdentityAgentMandateRequest)}, run the passkey
+ * prompt on your page with the returned challenge, then send the same request again with
+ * {@link #confirmation(IdentityAgentConfirmation)}. The created mandate then reads {@code userConfirmation}
+ * {@code {method: "passkey", confirmed: true, confirmedAt, credentialIdHash}}.
  *
  * <p>The subject is always your own customer id ({@code subject.type} {@code account}); it is stored only as a keyed
  * hash. {@link #toString()} prints no values.
@@ -32,6 +48,12 @@ public final class IdentityAgentMandateRequest {
     boolean scope;
     Instant validFrom;
     Instant validUntil;
+    List<IdentityAgentMandateAction> actions;
+    List<String> tools;
+    String audience;
+    List<IdentityAgentMandateVelocity> velocity;
+    String confirmationAbove;
+    IdentityAgentConfirmation confirmation;
 
     private IdentityAgentMandateRequest(String subjectId, String issuerId) {
         this.subjectId = subjectId;
@@ -113,6 +135,65 @@ public final class IdentityAgentMandateRequest {
      */
     public IdentityAgentMandateRequest validUntil(Instant validUntil) {
         this.validUntil = validUntil;
+        return this;
+    }
+
+    /**
+     * @param actions the allowed actions (1-50, each code once); when given, only these actions are covered
+     * @return this request
+     */
+    public IdentityAgentMandateRequest actions(List<IdentityAgentMandateAction> actions) {
+        this.actions = actions == null ? null : new ArrayList<>(actions);
+        return this;
+    }
+
+    /**
+     * @param tools the allowed tool names (1-50, each 1-128 of {@code A-Z a-z 0-9 . _ : / -}), compared with
+     *              {@code context.toolName} of {@code agents().verify}
+     * @return this request
+     */
+    public IdentityAgentMandateRequest tools(List<String> tools) {
+        this.tools = tools == null ? null : new ArrayList<>(tools);
+        return this;
+    }
+
+    /**
+     * @param audience the host the mandate is valid for (the authority the agent's request reached, at most 260
+     *                 characters)
+     * @return this request
+     */
+    public IdentityAgentMandateRequest audience(String audience) {
+        this.audience = audience;
+        return this;
+    }
+
+    /**
+     * @param velocity limits per time window (1-5 rules, one per window)
+     * @return this request
+     */
+    public IdentityAgentMandateRequest velocity(List<IdentityAgentMandateVelocity> velocity) {
+        this.velocity = velocity == null ? null : new ArrayList<>(velocity);
+        return this;
+    }
+
+    /**
+     * @param confirmationAbove above this amount the evidence carries "user confirmation required": a non-negative
+     *                          canonical minor-unit string ({@code "0"} for every amount)
+     * @return this request
+     */
+    public IdentityAgentMandateRequest confirmationAbove(String confirmationAbove) {
+        this.confirmationAbove = confirmationAbove;
+        return this;
+    }
+
+    /**
+     * @param confirmation the passkey assertion for the challenge of
+     *                     {@link IdentityAgentMandatesClient#createConfirmationChallenge(IdentityAgentMandateRequest)};
+     *                     not sent by that call itself
+     * @return this request
+     */
+    public IdentityAgentMandateRequest confirmation(IdentityAgentConfirmation confirmation) {
+        this.confirmation = confirmation;
         return this;
     }
 

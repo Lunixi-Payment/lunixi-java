@@ -94,7 +94,15 @@ class IdentityAgentClientTest {
         assertEquals("/api/v1/identity/agents/verify", IdentityRoutes.route("verifyAgent").path());
         assertEquals(List.of("agentProof", "surface", "idempotencyKey"), IdentityRoutes.route("verifyAgent").required());
         assertEquals("/api/v1/identity/agent-mandates", IdentityRoutes.route("createAgentMandate").path());
-        assertEquals(11, IdentityAgentValues.ErrorCode.ALL.size());
+        assertEquals(28, IdentityAgentValues.ErrorCode.ALL.size());
+        assertEquals(70, IdentityAgentValues.ACTIONS.size());
+        assertEquals(13, IdentityAgentValues.ACTION_FAMILIES.size());
+        assertEquals(26, IdentityAgentValues.MANDATE_REASON_CODES.size());
+        assertEquals(List.of("reserved", "committed", "released", "expired", "rejected"),
+                IdentityAgentValues.RESERVATION_STATUSES);
+        assertEquals("/api/v1/identity/agents/reservations/:reservationId/commit",
+                IdentityRoutes.route("commitAgentReservation").path());
+        assertEquals(List.of("idempotencyKey"), IdentityRoutes.route("releaseAgentReservation").required());
     }
 
     @Test
@@ -309,5 +317,281 @@ class IdentityAgentClientTest {
             assertEquals(404, error.statusCode());
             assertEquals(IdentityAgentValues.ErrorCode.MANDATE_NOT_FOUND, error.code().orElse(null));
         }
+    }
+
+    static final String RESERVATION_ID = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
+    static final String DIGEST = "sha256:" + "0f".repeat(32);
+    static final String STEP = "{\"mandateId\":\"" + MANDATE_ID + "\",\"reservationId\":\"" + RESERVATION_ID
+            + "\",\"outcome\":\"committed\",\"applied\":true,\"replayed\":false,"
+            + "\"reservationStatus\":\"committed\",\"status\":\"active\",\"consumedTotal\":\"12500\","
+            + "\"consumedCount\":1,\"availableTotal\":\"187500\"}";
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void verifySendsReserveActionDigestAndTheScopeContext() {
+        String reserved = VERIFICATION.replace("\"proof\":", "\"mandateReservation\":{\"requested\":true,"
+                + "\"performed\":true,\"outcome\":\"allowed\",\"reservationId\":\"" + RESERVATION_ID + "\","
+                + "\"expiresAt\":\"2026-12-08T10:02:00.000Z\",\"reservationStatus\":\"reserved\","
+                + "\"replayed\":false,\"status\":\"active\",\"availableTotal\":\"187500\","
+                + "\"futureField\":1},\"proof\":");
+        transport.enqueue(200, "{\"success\":true,\"data\":" + reserved + "}");
+        Map<String, Object> result = identity.agents().verify(base().httpSignature(signature())
+                .mandate(MANDATE_ID, "12500", "TRY").subjectRef("customer-test-42")
+                .action("transfer.fast").argumentsDigest(DIGEST).reserve(true).reserveTtlSeconds(120)
+                .accountRef("account-001").lookbackDays(0).instrumentRef("instrument-001")
+                .institutionRef("institution-001"));
+        assertEquals(RESERVATION_ID, ((Map<String, Object>) result.get("mandateReservation")).get("reservationId"));
+        Map<String, Object> body = Json.parseObject(transport.onlyApiCall().body);
+        assertEquals(Boolean.TRUE, body.get("reserve"));
+        assertEquals(120, ((Number) body.get("reserveTtlSeconds")).intValue());
+        assertEquals("transfer.fast", body.get("action"));
+        assertEquals(DIGEST, body.get("argumentsDigest"));
+        assertFalse(body.containsKey("consume"));
+        Map<String, Object> context = (Map<String, Object>) body.get("context");
+        assertEquals("account-001", context.get("accountRef"));
+        assertEquals(0, ((Number) context.get("lookbackDays")).intValue());
+        assertEquals("instrument-001", context.get("instrumentRef"));
+        assertEquals("institution-001", context.get("institutionRef"));
+    }
+
+    @Test
+    void anActionThatMovesNoMoneyNeedsNoAmountWithAMandate() {
+        transport.enqueue(200, "{\"success\":true,\"data\":" + VERIFICATION + "}");
+        identity.agents().verify(base().mandateId(MANDATE_ID).action("account.balance_read")
+                .accountRef("account-001"));
+        Map<String, Object> body = Json.parseObject(transport.onlyApiCall().body);
+        assertFalse(body.containsKey("amount"));
+        assertFalse(body.containsKey("currency"));
+        transport.enqueue(200, "{\"success\":true,\"data\":" + VERIFICATION + "}");
+        identity.agents().verify(base().mandateId(MANDATE_ID).action("custom:loyalty-lookup"));
+        transport.enqueue(200, "{\"success\":true,\"data\":" + VERIFICATION + "}");
+        identity.agents().verify(base().mandateId(MANDATE_ID).action("unlisted.read_only"));
+        assertEquals(3, transport.apiCalls().size());
+    }
+
+    @Test
+    void verifyRefusesTheNewFieldsBeforeSending() {
+        IdentityAgentsClient agents = identity.agents();
+        assertTrue(refused(() -> agents.verify(base().reserve(true).consume(true)))
+                .contains("reserve and consume cannot both be true"));
+        assertTrue(refused(() -> agents.verify(base().reserveTtlSeconds(120)))
+                .contains("reserveTtlSeconds is only accepted with reserve(true)"));
+        assertTrue(refused(() -> agents.verify(base().reserve(false).reserveTtlSeconds(120)))
+                .contains("reserveTtlSeconds is only accepted with reserve(true)"));
+        assertTrue(refused(() -> agents.verify(base().reserve(true).reserveTtlSeconds(9)))
+                .contains("reserveTtlSeconds must be an integer from 10 to 900"));
+        assertTrue(refused(() -> agents.verify(base().reserve(true).reserveTtlSeconds(901)))
+                .contains("reserveTtlSeconds must be an integer from 10 to 900"));
+        assertTrue(refused(() -> agents.verify(base().action("Transfer.Fast"))).contains("action has an invalid format"));
+        assertTrue(refused(() -> agents.verify(base().action("transfer"))).contains("action has an invalid format"));
+        assertTrue(refused(() -> agents.verify(base().action("custom:"))).contains("action has an invalid format"));
+        assertTrue(refused(() -> agents.verify(base().argumentsDigest("sha256:" + "0F".repeat(32))))
+                .contains("argumentsDigest has an invalid format"));
+        assertTrue(refused(() -> agents.verify(base().argumentsDigest("0f".repeat(32))))
+                .contains("argumentsDigest has an invalid format"));
+        assertTrue(refused(() -> agents.verify(base().mandateId(MANDATE_ID)))
+                .contains("amount is required with mandateId"));
+        assertTrue(refused(() -> agents.verify(base().action("transfer.fast").amount("100")))
+                .contains("amount and currency go together"));
+        assertTrue(refused(() -> agents.verify(base().lookbackDays(-1))).contains("context.lookbackDays"));
+        assertTrue(refused(() -> agents.verify(base().lookbackDays(3661))).contains("context.lookbackDays"));
+        String spaced = refused(() -> agents.verify(base().accountRef(" account-with-space ")));
+        assertTrue(spaced.contains("context.accountRef"), spaced);
+        assertFalse(spaced.contains("account-with-space"), spaced);
+        assertTrue(refused(() -> agents.verify(base().instrumentRef("i".repeat(257)))).contains("context.instrumentRef"));
+        assertTrue(refused(() -> agents.verify(base().institutionRef(" "))).contains("context.institutionRef"));
+        assertTrue(transport.apiCalls().isEmpty());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void commitAndReleaseGoToTheReservationRoutes() {
+        transport.enqueue(200, "{\"success\":true,\"code\":\"identity.agent_mandate.reservation_committed\","
+                + "\"data\":" + STEP + "}");
+        Map<String, Object> committed = identity.agents().commitReservation(RESERVATION_ID,
+                IdentityAgentReservationCommit.create("commit-test-0001").amount("12500").argumentsDigest(DIGEST));
+        assertEquals("committed", committed.get("outcome"));
+        RecordingTransport.Call commit = transport.apiCalls().get(0);
+        assertEquals("POST", commit.method);
+        assertEquals(GATEWAY + "/api/v1/identity/agents/reservations/" + RESERVATION_ID + "/commit", commit.url);
+        assertNull(commit.headers.get("Idempotency-Key"));
+        assertEquals(Map.of("amount", "12500", "argumentsDigest", DIGEST, "idempotencyKey", "commit-test-0001"),
+                Json.parseObject(commit.body));
+
+        transport.enqueue(200, "{\"success\":true,\"code\":\"identity.agent_mandate.release_rejected\","
+                + "\"data\":" + STEP.replace("\"outcome\":\"committed\",\"applied\":true",
+                        "\"outcome\":\"reservation_committed\",\"applied\":false") + "}");
+        Map<String, Object> released = identity.agents().releaseReservation(RESERVATION_ID, "release-test-0001");
+        assertEquals(Boolean.FALSE, released.get("applied"));
+        RecordingTransport.Call release = transport.apiCalls().get(1);
+        assertEquals(GATEWAY + "/api/v1/identity/agents/reservations/" + RESERVATION_ID + "/release", release.url);
+        assertEquals(Map.of("idempotencyKey", "release-test-0001"), Json.parseObject(release.body));
+
+        transport.enqueue(200, "{\"success\":true,\"data\":" + STEP + "}");
+        identity.agents().commitReservation(RESERVATION_ID, IdentityAgentReservationCommit.create("commit-test-0002"));
+        assertEquals(Map.of("idempotencyKey", "commit-test-0002"), Json.parseObject(transport.apiCalls().get(2).body));
+    }
+
+    @Test
+    void commitAndReleaseRefuseBadInputBeforeSending() {
+        IdentityAgentsClient agents = identity.agents();
+        IdentityAgentReservationCommit commit = IdentityAgentReservationCommit.create("commit-test-0001");
+        assertTrue(refused(() -> agents.commitReservation("42", commit)).contains("reservationId must be a UUID"));
+        assertTrue(refused(() -> agents.releaseReservation(null, "release-test-0001"))
+                .contains("reservationId must be a UUID"));
+        assertTrue(refused(() -> agents.commitReservation(RESERVATION_ID, null)).contains("must be an object"));
+        assertTrue(refused(() -> agents.commitReservation(RESERVATION_ID, IdentityAgentReservationCommit.create("x")))
+                .contains("idempotencyKey has an invalid format"));
+        assertTrue(refused(() -> agents.commitReservation(RESERVATION_ID, IdentityAgentReservationCommit
+                .create("commit-test-0001").amount("125.00"))).contains("amount must be a canonical string"));
+        assertTrue(refused(() -> agents.commitReservation(RESERVATION_ID, IdentityAgentReservationCommit
+                .create("commit-test-0001").argumentsDigest("sha256:abc"))).contains("argumentsDigest"));
+        assertTrue(refused(() -> agents.releaseReservation(RESERVATION_ID, null)).contains("idempotencyKey is required"));
+        assertTrue(transport.apiCalls().isEmpty());
+    }
+
+    @Test
+    void aReservationThatIsNotFoundThrowsAnApiErrorWith404() {
+        String notFound = "{\"success\":false,\"code\":\"identity.agent_mandate.reservation_not_found\","
+                + "\"message\":\"Agent mandate reservation not found.\",\"meta\":{\"statusCode\":404}}";
+        List<Supplier<Object>> calls = List.of(
+                () -> identity.agents().commitReservation(RESERVATION_ID,
+                        IdentityAgentReservationCommit.create("commit-test-0001")),
+                () -> identity.agents().releaseReservation(RESERVATION_ID, "release-test-0001"));
+        for (Supplier<Object> call : calls) {
+            transport.enqueue(404, notFound);
+            LunixiApiException error = assertThrows(LunixiApiException.class, call::get);
+            assertEquals(404, error.statusCode());
+            assertEquals(IdentityAgentValues.ErrorCode.RESERVATION_NOT_FOUND, error.code().orElse(null));
+            transport.enqueue(200, notFound);
+            LunixiApiException tolerated = assertThrows(LunixiApiException.class, call::get);
+            assertEquals(404, tolerated.statusCode());
+        }
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void createSendsActionsToolsAudienceVelocityAndConfirmationAbove() {
+        String scoped = MANDATE.replace("\"documentVerifiable\":false}", "\"documentVerifiable\":false,"
+                + "\"actions\":[{\"code\":\"account.transactions_read\",\"limits\":{\"dataScope\":"
+                + "{\"accountHashes\":[\"h_0a0a0a\"],\"lookbackDays\":90}}}],\"tools\":[\"read_transactions\"],"
+                + "\"audience\":\"mcp.example.com\",\"velocity\":[{\"windowSeconds\":86400,\"maxCount\":5}],"
+                + "\"confirmationAbove\":\"0\",\"actionCatalogVersion\":1,\"actionUsage\":{\"transfer.fast\":"
+                + "{\"consumedTotal\":\"0\",\"consumedCount\":0}},\"futureField\":true}");
+        transport.enqueue(200, "{\"success\":true,\"data\":" + scoped + "}");
+        Map<String, Object> mandate = identity.agentMandates().create(validMandate()
+                .actions(List.of(
+                        IdentityAgentMandateAction.create("transfer.fast").perTransactionMax("25000")
+                                .totalMax("100000").maxCount(20).recipientRefs(List.of("payee-001"))
+                                .instrumentRefs(List.of("instrument-001")).institutionRefs(List.of("institution-001"))
+                                .requiresConfirmation(true),
+                        IdentityAgentMandateAction.create("account.transactions_read")
+                                .accountRefs(List.of("account-001")).lookbackDays(90),
+                        IdentityAgentMandateAction.create("custom:gift_card_order").nature("money_movement")
+                                .limitForms(List.of("amount", "count")).risk("medium").reversible(false)))
+                .tools(List.of("create_transfer", "read_transactions"))
+                .audience("mcp.example.com")
+                .velocity(List.of(IdentityAgentMandateVelocity.create(86_400).maxAmount("100000").maxCount(5),
+                        IdentityAgentMandateVelocity.create(3_600).maxCount(2)))
+                .confirmationAbove("0"));
+        assertEquals(1, ((Number) mandate.get("actionCatalogVersion")).intValue());
+        Map<String, Object> body = Json.parseObject(transport.onlyApiCall().body);
+        List<Map<String, Object>> actions = (List<Map<String, Object>>) body.get("actions");
+        assertEquals(3, actions.size());
+        Map<String, Object> transfer = actions.get(0);
+        assertEquals("transfer.fast", transfer.get("code"));
+        assertEquals(Boolean.TRUE, transfer.get("requiresConfirmation"));
+        assertFalse(transfer.containsKey("attributes"));
+        Map<String, Object> transferLimits = (Map<String, Object>) transfer.get("limits");
+        assertEquals("25000", transferLimits.get("perTransactionMax"));
+        assertEquals("100000", transferLimits.get("totalMax"));
+        assertEquals(20, ((Number) transferLimits.get("maxCount")).intValue());
+        assertEquals(Map.of("recipientRefs", List.of("payee-001"), "instrumentRefs", List.of("instrument-001"),
+                "institutionRefs", List.of("institution-001")), transferLimits.get("allowList"));
+        Map<String, Object> read = (Map<String, Object>) actions.get(1).get("limits");
+        assertEquals(List.of("account-001"), ((Map<String, Object>) read.get("dataScope")).get("accountRefs"));
+        assertEquals(90, ((Number) ((Map<String, Object>) read.get("dataScope")).get("lookbackDays")).intValue());
+        assertEquals(Map.of("nature", "money_movement", "limitForms", List.of("amount", "count"), "risk", "medium",
+                "reversible", false), actions.get(2).get("attributes"));
+        assertEquals(List.of("create_transfer", "read_transactions"), body.get("tools"));
+        assertEquals("mcp.example.com", body.get("audience"));
+        List<Map<String, Object>> velocity = (List<Map<String, Object>>) body.get("velocity");
+        assertEquals("100000", velocity.get(0).get("maxAmount"));
+        assertEquals(2, ((Number) velocity.get(1).get("maxCount")).intValue());
+        assertFalse(velocity.get(1).containsKey("maxAmount"));
+        assertEquals("0", body.get("confirmationAbove"));
+    }
+
+    @Test
+    void createRefusesBadActionsToolsAndVelocityBeforeSending() {
+        IdentityAgentMandatesClient mandates = identity.agentMandates();
+        assertTrue(refused(() -> mandates.create(validMandate().actions(List.of()))).contains("actions must be a list"));
+        List<IdentityAgentMandateAction> many = new ArrayList<>();
+        for (int index = 0; index < 51; index++) {
+            many.add(IdentityAgentMandateAction.create("custom:action-" + index));
+        }
+        assertTrue(refused(() -> mandates.create(validMandate().actions(many))).contains("1 to 50 entries"));
+        assertTrue(refused(() -> mandates.create(validMandate().actions(List.of(
+                IdentityAgentMandateAction.create("Transfer"))))).contains("actions[0].code has an invalid format"));
+        assertTrue(refused(() -> mandates.create(validMandate().actions(List.of(
+                IdentityAgentMandateAction.create("transfer.fast"), IdentityAgentMandateAction.create("transfer.fast")))))
+                .contains("actions[1].code is listed twice"));
+        assertTrue(refused(() -> mandates.create(validMandate().actions(List.of(
+                IdentityAgentMandateAction.create("custom:x").nature("payment")))))
+                .contains("actions[0].attributes.nature must be one of"));
+        assertTrue(refused(() -> mandates.create(validMandate().actions(List.of(
+                IdentityAgentMandateAction.create("custom:x").limitForms(List.of())))))
+                .contains("actions[0].attributes.limitForms must be a list of 1 to 4 entries"));
+        assertTrue(refused(() -> mandates.create(validMandate().actions(List.of(
+                IdentityAgentMandateAction.create("custom:x").limitForms(List.of("amount", "size"))))))
+                .contains("actions[0].attributes.limitForms[1] must be one of"));
+        assertTrue(refused(() -> mandates.create(validMandate().actions(List.of(
+                IdentityAgentMandateAction.create("custom:x").risk("critical")))))
+                .contains("actions[0].attributes.risk must be one of"));
+        assertTrue(refused(() -> mandates.create(validMandate().actions(List.of(
+                IdentityAgentMandateAction.create("transfer.fast").perTransactionMax("300").totalMax("200")))))
+                .contains("actions[0].limits.perTransactionMax cannot exceed"));
+        assertTrue(refused(() -> mandates.create(validMandate().actions(List.of(
+                IdentityAgentMandateAction.create("transfer.fast").totalMax("0")))))
+                .contains("actions[0].limits.totalMax must be a canonical string"));
+        assertTrue(refused(() -> mandates.create(validMandate().actions(List.of(
+                IdentityAgentMandateAction.create("transfer.fast").maxCount(0))))).contains("actions[0].limits.maxCount"));
+        assertTrue(refused(() -> mandates.create(validMandate().actions(List.of(
+                IdentityAgentMandateAction.create("account.balance_read").lookbackDays(0)))))
+                .contains("actions[0].limits.dataScope.lookbackDays must be an integer from 1 to 3660"));
+        assertTrue(refused(() -> mandates.create(validMandate().actions(List.of(
+                IdentityAgentMandateAction.create("account.balance_read").accountRefs(List.of())))))
+                .contains("actions[0].limits.dataScope.accountRefs must be a list of 1 to 50 entries"));
+        String spaced = refused(() -> mandates.create(validMandate().actions(List.of(
+                IdentityAgentMandateAction.create("transfer.fast").recipientRefs(List.of(" payee-secret "))))));
+        assertTrue(spaced.contains("actions[0].limits.allowList.recipientRefs[0]"), spaced);
+        assertFalse(spaced.contains("payee-secret"), spaced);
+        assertTrue(refused(() -> mandates.create(validMandate().tools(List.of()))).contains("tools must be a list"));
+        assertTrue(refused(() -> mandates.create(validMandate().tools(List.of("ok", "bad tool"))))
+                .contains("tools[1] has an invalid format"));
+        assertTrue(refused(() -> mandates.create(validMandate().audience("a".repeat(261))))
+                .contains("audience is longer than 260"));
+        assertTrue(refused(() -> mandates.create(validMandate().velocity(List.of()))).contains("velocity must be a list"));
+        assertTrue(refused(() -> mandates.create(validMandate().velocity(List.of(
+                IdentityAgentMandateVelocity.create(59).maxCount(1))))).contains("velocity[0].windowSeconds"));
+        assertTrue(refused(() -> mandates.create(validMandate().velocity(List.of(
+                IdentityAgentMandateVelocity.create(2_678_401).maxCount(1))))).contains("velocity[0].windowSeconds"));
+        assertTrue(refused(() -> mandates.create(validMandate().velocity(List.of(
+                IdentityAgentMandateVelocity.create(3_600))))).contains("velocity[0] needs maxAmount or maxCount"));
+        assertTrue(refused(() -> mandates.create(validMandate().velocity(List.of(
+                IdentityAgentMandateVelocity.create(3_600).maxCount(1),
+                IdentityAgentMandateVelocity.create(3_600).maxAmount("100"))))).contains("listed twice"));
+        assertTrue(refused(() -> mandates.create(validMandate().velocity(List.of(
+                IdentityAgentMandateVelocity.create(3_600).maxAmount("1e3"))))).contains("velocity[0].maxAmount"));
+        List<IdentityAgentMandateVelocity> six = new ArrayList<>();
+        for (int index = 0; index < 6; index++) {
+            six.add(IdentityAgentMandateVelocity.create(60 + index).maxCount(1));
+        }
+        assertTrue(refused(() -> mandates.create(validMandate().velocity(six))).contains("1 to 5 entries"));
+        assertTrue(refused(() -> mandates.create(validMandate().confirmationAbove("-1")))
+                .contains("confirmationAbove must be a non-negative canonical string"));
+        assertTrue(refused(() -> mandates.create(validMandate().confirmationAbove("01")))
+                .contains("confirmationAbove must be a non-negative canonical string"));
+        assertTrue(transport.apiCalls().isEmpty());
     }
 }

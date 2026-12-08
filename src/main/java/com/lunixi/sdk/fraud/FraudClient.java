@@ -32,7 +32,8 @@ import com.lunixi.sdk.internal.RequestOptions;
  * </pre>
  *
  * <p>and {@link #namedLists()} manages named lists ({@code @list:<slug>} in rule values) under
- * {@code /api/v1/fraud/named-lists}.
+ * {@code /api/v1/fraud/named-lists}, and {@link #historyImports()} uploads past events, outcome labels, list entries
+ * and declared customer profiles under {@code /api/v1/fraud/history-imports}.
  *
  * <h2>What this surface is, and is not</h2>
  * These are the calls the platform documents for machine callers. The console's
@@ -64,6 +65,7 @@ public final class FraudClient {
     private final FraudDecisionsClient decisions;
     private final FraudUkClaimsClient ukClaims;
     private final FraudNamedListsClient namedLists;
+    private final FraudHistoryImportsClient historyImports;
 
     public FraudClient(ApiClient api) {
         this.api = api;
@@ -71,6 +73,7 @@ public final class FraudClient {
         this.decisions = new FraudDecisionsClient(api, BASE_PATH);
         this.ukClaims = new FraudUkClaimsClient(api, BASE_PATH);
         this.namedLists = new FraudNamedListsClient(api, BASE_PATH);
+        this.historyImports = new FraudHistoryImportsClient(api, BASE_PATH);
     }
 
     /**
@@ -111,5 +114,10 @@ public final class FraudClient {
     /** @return the named list client */
     public FraudNamedListsClient namedLists() {
         return namedLists;
+    }
+
+    /** @return the history import client */
+    public FraudHistoryImportsClient historyImports() {
+        return historyImports;
     }
 }

@@ -82,7 +82,7 @@ class EvaluateRequestTest {
     void platformOnlyValuesAreNotOffered() {
         // Declaring one of these from outside would reach flows, rules and quota
         // lanes bound to the platform's own traffic — including unbilled lanes.
-        assertEquals(List.of("merchant_form", "standalone_api"), FraudTaxonomy.channelValues());
+        assertEquals(List.of("merchant_form", "standalone_api", "card_present"), FraudTaxonomy.channelValues());
         assertEquals(
                 List.of("live_session", "payment_form", "hosted_payment_form", "direct_api"),
                 FraudTaxonomy.productContextValues());
@@ -101,7 +101,8 @@ class EvaluateRequestTest {
         assertEquals(
                 List.of("card_sale", "card_preauth", "w2w_transfer", "w2iban_withdrawal", "bulk_payout",
                         "agent_cash_out", "bill_payment", "merchant_payment", "qr_payment", "card_topup",
-                        "agent_topup", "bank_transfer_topup", "outbound_transfer", "inbound_transfer"),
+                        "agent_topup", "bank_transfer_topup", "outbound_transfer", "inbound_transfer", "pos_sale",
+                        "pos_preauth", "pos_preauth_close", "pos_void", "pos_refund", "pos_unmatched_refund"),
                 FraudTaxonomy.operationKindValues());
         assertEquals(List.of("2d", "3d"), FraudTaxonomy.authModeValues());
     }
@@ -158,5 +159,50 @@ class EvaluateRequestTest {
         request.paymentId("pay_2");
 
         assertEquals("pay_1", snapshot.get("paymentId"));
+    }
+
+    @Test
+    @DisplayName("Kart-mevcut: pointOfSale olduğu gibi gider, kanal card_present")
+    void cardPresentRequestCarriesPointOfSale() {
+        Map<String, Object> pointOfSale = Map.of(
+                "terminalId", "T-0042",
+                "terminalLocation", Map.of("country", "TR", "city", "Istanbul"),
+                "entryMode", "contactless",
+                "original", Map.of("paymentId", "pay_1", "amount", "125000", "currency", "TRY"));
+        Map<String, Object> body = EvaluateRequest.create()
+                .channel(FraudTaxonomy.Channel.CARD_PRESENT)
+                .operationKind(FraudTaxonomy.OperationKind.POS_REFUND)
+                .pointOfSale(pointOfSale)
+                .toMap();
+
+        assertEquals("card_present", body.get("channel"));
+        assertEquals("pos_refund", body.get("operationKind"));
+        assertEquals(pointOfSale, body.get("pointOfSale"));
+        // A value outside a dictionary is left to the service, which drops it without failing the decision.
+        assertEquals("fallback_swipe", ((Map<?, ?>) EvaluateRequest.create()
+                .pointOfSale(Map.of("entryMode", "fallback_swipe")).toMap().get("pointOfSale")).get("entryMode"));
+    }
+
+    @Test
+    @DisplayName("Kart-mevcut: bilinmeyen anahtar YERELDE reddedilir (düz kart verisi gitmez)")
+    void pointOfSaleRejectsUnknownKeys() {
+        assertThrows(ConfigurationException.class,
+                () -> EvaluateRequest.create().pointOfSale(Map.of("cardNumber", "4111")));
+        assertThrows(ConfigurationException.class,
+                () -> EvaluateRequest.create().pointOfSale(Map.of("terminalLocation", Map.of("street", "x"))));
+        assertThrows(ConfigurationException.class,
+                () -> EvaluateRequest.create().pointOfSale(Map.of("original", Map.of("pan", "x"))));
+        assertThrows(ConfigurationException.class, () -> EvaluateRequest.of(Map.of("pointOfSale", "T-1")));
+    }
+
+    @Test
+    @DisplayName("Kart-mevcut değerleri gateway sözlükleriyle BİREBİR")
+    void cardPresentValuesMatchTheGateway() {
+        assertEquals(11, CardPresentValues.POS_CONTEXT_EVENT_TYPES.size());
+        assertEquals("settlement_reported", CardPresentValues.POS_CONTEXT_EVENT_TYPES.get(10));
+        assertEquals(List.of("chip", "contactless", "swipe", "manual", "qr", "other"), CardPresentValues.POS_ENTRY_MODES);
+        for (String kind : CardPresentValues.POS_OPERATION_KINDS) {
+            assertTrue(FraudTaxonomy.operationKindValues().contains(kind));
+        }
     }
 }

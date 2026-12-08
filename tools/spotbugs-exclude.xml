@@ -22,7 +22,7 @@
        same facade keeps the shared signing transport and token cache. -->
   <Match><Class name="com.lunixi.sdk.LunixiClient"/><Or><Method name="kyc"/><Method name="marketplace"/><Method name="sanction"/><Method name="paymentLinks"/><Method name="subscriptions"/></Or><Bug pattern="EI_EXPOSE_REP"/></Match>
   <Match><Class name="com.lunixi.sdk.bankconnect.BankConnectClient"/><Method name="transferRecipients"/><Bug pattern="EI_EXPOSE_REP"/></Match>
-  <Match><Class name="com.lunixi.sdk.fraud.FraudClient"/><Method name="namedLists"/><Bug pattern="EI_EXPOSE_REP"/></Match>
+  <Match><Class name="com.lunixi.sdk.fraud.FraudClient"/><Or><Method name="namedLists"/><Method name="historyImports"/></Or><Bug pattern="EI_EXPOSE_REP"/></Match>
   <Match><Class name="com.lunixi.sdk.subscription.SubscriptionsClient"/><Or><Method name="cards"/><Method name="features"/></Or><Bug pattern="EI_EXPOSE_REP"/></Match>
   <Match><Class name="com.lunixi.sdk.wallet.WalletClient"/><Method name="programs"/><Bug pattern="EI_EXPOSE_REP"/></Match>
   <!-- These getters return deep-unmodifiable copies: webhook data from WebhookPayloads.read

@@ -10,6 +10,15 @@ package com.lunixi.sdk.identity;
  *         .mandate(mandateId, "12500", "TRY")
  *         .subjectRef("customer-42")
  *         .consume(true);
+ *
+ * // Two steps: hold the amount, run your tool, then commit (or release on failure).
+ * IdentityAgentVerifyRequest.create("mcp", "order-42-attempt-1")
+ *         .httpSignature(signature)
+ *         .mandate(mandateId, "12500", "TRY")
+ *         .subjectRef("customer-42")
+ *         .action("transfer.fast")
+ *         .argumentsDigest(IdentityAgentsClient.argumentsDigest(toolArguments))
+ *         .reserve(true);
  * </pre>
  *
  * <p>The only proof is an HTTP message signature; a bot-trust proof is not offered (the gateway refuses it with 400
@@ -28,7 +37,15 @@ public final class IdentityAgentVerifyRequest {
     String toolName;
     String productContext;
     String recipientRef;
+    String accountRef;
+    Integer lookbackDays;
+    String instrumentRef;
+    String institutionRef;
     Boolean consume;
+    Boolean reserve;
+    Integer reserveTtlSeconds;
+    String action;
+    String argumentsDigest;
 
     private IdentityAgentVerifyRequest(String surface, String idempotencyKey) {
         this.surface = surface;
@@ -59,6 +76,7 @@ public final class IdentityAgentVerifyRequest {
 
     /**
      * @param mandateId the UUID of a mandate to check; needs {@link #amount(String)} and {@link #currency(String)}
+     *                  unless {@link #action(String)} is given (an action that moves no money needs no amount)
      * @return this request
      */
     public IdentityAgentVerifyRequest mandateId(String mandateId) {
@@ -136,12 +154,97 @@ public final class IdentityAgentVerifyRequest {
     }
 
     /**
+     * @param accountRef {@code context.accountRef}: your reference of the account the action reads (1-256
+     *                   characters, no surrounding spaces), checked against the data scope of the mandate's action;
+     *                   stored only as a keyed hash
+     * @return this request
+     */
+    public IdentityAgentVerifyRequest accountRef(String accountRef) {
+        this.accountRef = accountRef;
+        return this;
+    }
+
+    /**
+     * @param lookbackDays {@code context.lookbackDays}: how many days back the action reads, 0-3660
+     * @return this request
+     */
+    public IdentityAgentVerifyRequest lookbackDays(int lookbackDays) {
+        this.lookbackDays = lookbackDays;
+        return this;
+    }
+
+    /**
+     * @param instrumentRef {@code context.instrumentRef}: your reference of the instrument (card, fund, …), checked
+     *                      against the action's allow-list; same rule as {@link #recipientRef(String)}
+     * @return this request
+     */
+    public IdentityAgentVerifyRequest instrumentRef(String instrumentRef) {
+        this.instrumentRef = instrumentRef;
+        return this;
+    }
+
+    /**
+     * @param institutionRef {@code context.institutionRef}: your reference of the institution, checked against the
+     *                       action's allow-list; same rule as {@link #recipientRef(String)}
+     * @return this request
+     */
+    public IdentityAgentVerifyRequest institutionRef(String institutionRef) {
+        this.institutionRef = institutionRef;
+        return this;
+    }
+
+    /**
      * @param consume debit the mandate. The server does it only for a verified agent with {@code subjectRef} and a
-     *                replay-protected signature, and says why not in {@code mandateConsumption.skippedReason}.
+     *                replay-protected signature, and says why not in {@code mandateConsumption.skippedReason}. Cannot
+     *                be combined with {@link #reserve(boolean)}.
      * @return this request
      */
     public IdentityAgentVerifyRequest consume(boolean consume) {
         this.consume = consume;
+        return this;
+    }
+
+    /**
+     * @param reserve hold the amount (or the count) instead of debiting it. The answer's
+     *                {@code mandateReservation.reservationId} is then committed with
+     *                {@link IdentityAgentsClient#commitReservation} once your tool succeeded, or released with
+     *                {@link IdentityAgentsClient#releaseReservation} when it failed; a hold that is neither is given
+     *                back when it expires. Same conditions as a debit; cannot be combined with
+     *                {@link #consume(boolean)}.
+     * @return this request
+     */
+    public IdentityAgentVerifyRequest reserve(boolean reserve) {
+        this.reserve = reserve;
+        return this;
+    }
+
+    /**
+     * @param reserveTtlSeconds how long the hold lives, 10-900 seconds (the server's default is 300); only with
+     *                          {@code reserve(true)}
+     * @return this request
+     */
+    public IdentityAgentVerifyRequest reserveTtlSeconds(int reserveTtlSeconds) {
+        this.reserveTtlSeconds = reserveTtlSeconds;
+        return this;
+    }
+
+    /**
+     * @param action what the agent is about to do: an action code {@code <family>.<type>}
+     *               ({@link IdentityAgentValues#ACTIONS}, e.g. {@code transfer.fast}) or {@code custom:<name>}
+     * @return this request
+     */
+    public IdentityAgentVerifyRequest action(String action) {
+        this.action = action;
+        return this;
+    }
+
+    /**
+     * @param argumentsDigest the digest of the exact tool arguments ({@code sha256:} and 64 lowercase hex), from
+     *                        {@link IdentityAgentsClient#argumentsDigest(Object)}; a hold is bound to it
+     * @return this request
+     */
+    public IdentityAgentVerifyRequest argumentsDigest(String argumentsDigest) {
+        this.argumentsDigest = argumentsDigest;
         return this;
     }
 

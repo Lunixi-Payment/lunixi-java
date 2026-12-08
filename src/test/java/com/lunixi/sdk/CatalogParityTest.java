@@ -26,7 +26,9 @@ import com.lunixi.sdk.bankconnect.BankConnectionEvents;
 import com.lunixi.sdk.bankconnect.BankPosEvents;
 import com.lunixi.sdk.bankconnect.BankTransferEvents;
 import com.lunixi.sdk.bankconnect.BankTransferRoutes;
+import com.lunixi.sdk.fraud.FraudDecisionWarningValues;
 import com.lunixi.sdk.fraud.FraudEvents;
+import com.lunixi.sdk.fraud.HistoryImportValues;
 import com.lunixi.sdk.fraud.NamedListValues;
 import com.lunixi.sdk.fraud.UkClaimValues;
 import com.lunixi.sdk.http.Route;
@@ -199,6 +201,16 @@ class CatalogParityTest {
         fraud.put("NAMED_LIST_UPDATE_FIELDS", NamedListValues.UPDATE_FIELDS);
         fraud.put("NAMED_LIST_ITEM_FIELDS", NamedListValues.ITEM_FIELDS);
         fraud.put("NAMED_LIST_REMOVE_FIELDS", NamedListValues.REMOVE_FIELDS);
+        fraud.put("HISTORY_IMPORT_KINDS", HistoryImportValues.KINDS);
+        fraud.put("HISTORY_IMPORT_STATUSES", HistoryImportValues.STATUSES);
+        fraud.put("HISTORY_IMPORT_LABEL_OUTCOMES", HistoryImportValues.LABEL_OUTCOMES);
+        fraud.put("HISTORY_IMPORT_LIST_TYPES", HistoryImportValues.LIST_TYPES);
+        fraud.put("HISTORY_IMPORT_CREATE_FIELDS", HistoryImportValues.CREATE_FIELDS);
+        fraud.put("HISTORY_IMPORT_LABEL_FIELDS", HistoryImportValues.LABEL_FIELDS);
+        fraud.put("HISTORY_IMPORT_LIST_ENTRY_FIELDS", HistoryImportValues.LIST_ENTRY_FIELDS);
+        fraud.put("HISTORY_IMPORT_CUSTOMER_PROFILE_FIELDS", HistoryImportValues.CUSTOMER_PROFILE_FIELDS);
+        fraud.put("FRAUD_DECISION_WARNING_CODES", FraudDecisionWarningValues.CODES);
+        fraud.put("FRAUD_DECISION_WARNING_AFFECTS", FraudDecisionWarningValues.AFFECTS);
         expected.put("fraud", fraud);
         Map<String, List<String>> wallet = new LinkedHashMap<>();
         wallet.put("WALLET_AMOUNT_FIELDS", WalletRoutes.AMOUNT_FIELDS);
@@ -314,6 +326,31 @@ class CatalogParityTest {
         identity.put("IDENTITY_AGENT_MANDATE_STATUSES", IdentityAgentValues.MANDATE_STATUSES);
         identity.put("IDENTITY_AGENT_MANDATE_REASON_CODES", IdentityAgentValues.MANDATE_REASON_CODES);
         identity.put("IDENTITY_AGENT_CONSUMPTION_SKIP_REASONS", IdentityAgentValues.CONSUMPTION_SKIP_REASONS);
+        identity.put("IDENTITY_AGENT_ACTION_FAMILIES", IdentityAgentValues.ACTION_FAMILIES);
+        identity.put("IDENTITY_AGENT_ACTIONS", IdentityAgentValues.ACTIONS);
+        identity.put("IDENTITY_AGENT_ACTION_NATURES", IdentityAgentValues.ACTION_NATURES);
+        identity.put("IDENTITY_AGENT_ACTION_LIMIT_FORMS", IdentityAgentValues.ACTION_LIMIT_FORMS);
+        identity.put("IDENTITY_AGENT_ACTION_RISKS", IdentityAgentValues.ACTION_RISKS);
+        identity.put("IDENTITY_AGENT_RESERVATION_OUTCOMES", IdentityAgentValues.RESERVATION_OUTCOMES);
+        identity.put("IDENTITY_AGENT_RESERVATION_STATUSES", IdentityAgentValues.RESERVATION_STATUSES);
+        identity.put("IDENTITY_AGENT_VERIFY_CONTEXT_FIELDS", IdentityRoutes.AGENT_VERIFY_CONTEXT_FIELDS);
+        identity.put("IDENTITY_AGENT_RESERVATION_COMMIT_FIELDS", IdentityRoutes.AGENT_RESERVATION_COMMIT_FIELDS);
+        identity.put("IDENTITY_AGENT_RESERVATION_RELEASE_FIELDS", IdentityRoutes.AGENT_RESERVATION_RELEASE_FIELDS);
+        identity.put("IDENTITY_AGENT_RESERVATION_CONFIRM_FIELDS", IdentityRoutes.AGENT_RESERVATION_CONFIRM_FIELDS);
+        identity.put("IDENTITY_AGENT_CONFIRMATION_FIELDS", IdentityRoutes.AGENT_CONFIRMATION_FIELDS);
+        identity.put("IDENTITY_AGENT_CONFIRMATION_KEY_REGISTER_FIELDS",
+                IdentityRoutes.AGENT_CONFIRMATION_KEY_REGISTER_FIELDS);
+        identity.put("IDENTITY_AGENT_CONFIRMATION_KEY_PUBLIC_KEY_FIELDS",
+                IdentityRoutes.AGENT_CONFIRMATION_KEY_PUBLIC_KEY_FIELDS);
+        identity.put("IDENTITY_AGENT_HTTP_SIGNATURE_FIELDS", IdentityRoutes.AGENT_HTTP_SIGNATURE_FIELDS);
+        identity.put("IDENTITY_AGENT_RECOMMENDATION_DECISIONS", IdentityAgentValues.RECOMMENDATION_DECISIONS);
+        identity.put("IDENTITY_AGENT_POLICY_PRESETS", IdentityAgentValues.POLICY_PRESETS);
+        identity.put("IDENTITY_AGENT_RECOMMENDATION_REASON_CODES", IdentityAgentValues.RECOMMENDATION_REASON_CODES);
+        identity.put("IDENTITY_AGENT_CONFIRMATION_REASON_CODES", IdentityAgentValues.CONFIRMATION_REASON_CODES);
+        identity.put("IDENTITY_AGENT_CONFIRMATION_ALGORITHMS", IdentityAgentValues.CONFIRMATION_ALGORITHMS);
+        identity.put("IDENTITY_AGENT_CONFIRMATION_KEY_STATUSES", IdentityAgentValues.CONFIRMATION_KEY_STATUSES);
+        identity.put("IDENTITY_AGENT_CONTENT_DIGEST_ALGORITHMS", IdentityAgentValues.CONTENT_DIGEST_ALGORITHMS);
+        identity.put("IDENTITY_AGENT_CONTENT_DIGEST_REASON_CODES", IdentityAgentValues.CONTENT_DIGEST_REASON_CODES);
         expected.put("identity", identity);
         expected.put("marketplace", Map.of(
                 "MARKETPLACE_SELLER_FIELDS", MarketplaceRoutes.SELLER_FIELDS,
@@ -357,6 +394,7 @@ class CatalogParityTest {
                 "BANK_POS_CARD_BRAND_PATTERN", BankConnectValues.POS_CARD_BRAND_PATTERN.pattern()));
         expected.put("insurance", Map.of(
                 "INSURANCE_IDEMPOTENCY_KEY_PATTERN", InsuranceValues.IDEMPOTENCY_KEY_PATTERN.pattern()));
+        expected.put("fraud", Map.of("HISTORY_IMPORT_TIMESTAMP_PATTERN", HistoryImportValues.TIMESTAMP_PATTERN));
         int compared = 0;
         for (Map.Entry<String, Map<String, String>> product : expected.entrySet()) {
             Map<String, Map<String, Object>> groups = section(product.getKey(), "groups");
