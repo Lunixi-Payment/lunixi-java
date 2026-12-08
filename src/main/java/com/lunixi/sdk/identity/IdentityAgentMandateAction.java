@@ -39,6 +39,7 @@ public final class IdentityAgentMandateAction {
     List<String> instrumentRefs;
     List<String> institutionRefs;
     Boolean requiresConfirmation;
+    Boolean requireBodyBound;
 
     private IdentityAgentMandateAction(String code) {
         this.code = code;
@@ -169,6 +170,16 @@ public final class IdentityAgentMandateAction {
      */
     public IdentityAgentMandateAction requiresConfirmation(boolean requiresConfirmation) {
         this.requiresConfirmation = requiresConfirmation;
+        return this;
+    }
+
+    /**
+     * @param requireBodyBound whether, for this action, the agent's signature must cover the request body; overrides
+     *                         {@link IdentityAgentMandateRequest#integrity(boolean)} of the mandate
+     * @return this action
+     */
+    public IdentityAgentMandateAction requireBodyBound(boolean requireBodyBound) {
+        this.requireBodyBound = requireBodyBound;
         return this;
     }
 

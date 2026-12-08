@@ -10,7 +10,6 @@ import java.util.List;
  *
  * <pre>
  * IdentityAgentMandateRequest.create("customer-42", "agent.example")
- *         .actorId("assistant-01")
  *         .limits("50000", "200000", "TRY")
  *         .validUntil(Instant.now().plus(Duration.ofDays(30)));
  *
@@ -31,14 +30,14 @@ import java.util.List;
  * {@link #confirmation(IdentityAgentConfirmation)}. The created mandate then reads {@code userConfirmation}
  * {@code {method: "passkey", confirmed: true, confirmedAt, credentialIdHash}}.
  *
- * <p>The subject is always your own customer id ({@code subject.type} {@code account}); it is stored only as a keyed
+ * <p>A mandate is granted to the publisher's agent ({@code agent.issuerId}); an agent actor cannot be named (the
+ * server refuses {@code agent.actorId}). The subject is always your own customer id ({@code subject.type} {@code account}); it is stored only as a keyed
  * hash. {@link #toString()} prints no values.
  */
 public final class IdentityAgentMandateRequest {
 
     final String subjectId;
     final String issuerId;
-    String actorId;
     String perTransactionMax;
     String totalMax;
     String currency;
@@ -53,6 +52,9 @@ public final class IdentityAgentMandateRequest {
     String audience;
     List<IdentityAgentMandateVelocity> velocity;
     String confirmationAbove;
+    Boolean requireBodyBound;
+    Boolean delegationAllowed;
+    Integer delegationMaxDepth;
     IdentityAgentConfirmation confirmation;
 
     private IdentityAgentMandateRequest(String subjectId, String issuerId) {
@@ -63,19 +65,11 @@ public final class IdentityAgentMandateRequest {
     /**
      * @param subjectId your customer id ({@code subject.id}, 1-256 characters, no surrounding spaces)
      * @param issuerId  the agent issuer id ({@code agent.issuerId}, 1-128 of {@code A-Z a-z 0-9 . _ : / @ -})
-     * @return a request without limits
+     * @return a request without limits (they may stay out only when {@link #actions} lists catalog codes alone, a
+     *         no-money mandate; then {@code confirmationAbove} and {@code velocity[].maxAmount} are refused)
      */
     public static IdentityAgentMandateRequest create(String subjectId, String issuerId) {
         return new IdentityAgentMandateRequest(subjectId, issuerId);
-    }
-
-    /**
-     * @param actorId the agent actor id ({@code agent.actorId}, same format as the issuer id)
-     * @return this request
-     */
-    public IdentityAgentMandateRequest actorId(String actorId) {
-        this.actorId = actorId;
-        return this;
     }
 
     /**
@@ -183,6 +177,42 @@ public final class IdentityAgentMandateRequest {
      */
     public IdentityAgentMandateRequest confirmationAbove(String confirmationAbove) {
         this.confirmationAbove = confirmationAbove;
+        return this;
+    }
+
+    /**
+     * @param requireBodyBound {@code integrity.requireBodyBound}: when true, a call whose agent signature does not cover
+     *                         the request body is neither debited nor held (reason {@code body_not_bound}); an action's
+     *                         {@link IdentityAgentMandateAction#requireBodyBound(boolean)} overrides it
+     * @return this request
+     */
+    public IdentityAgentMandateRequest integrity(boolean requireBodyBound) {
+        this.requireBodyBound = requireBodyBound;
+        return this;
+    }
+
+    /**
+     * {@code delegation: {allowed: false}}: the mandate's agent may not create delegated mandates (the default when
+     * not called is no {@code delegation} at all, which means the same).
+     *
+     * @return this request
+     */
+    public IdentityAgentMandateRequest noDelegation() {
+        this.delegationAllowed = false;
+        this.delegationMaxDepth = null;
+        return this;
+    }
+
+    /**
+     * {@code delegation: {allowed: true, maxDepth}}: the mandate's agent may let another publisher's agent act under
+     * a narrower delegated mandate ({@link IdentityAgentMandatesClient#createDelegation}).
+     *
+     * @param maxDepth the deepest the chain may grow (the root mandate is depth 0), 1-3
+     * @return this request
+     */
+    public IdentityAgentMandateRequest delegation(int maxDepth) {
+        this.delegationAllowed = true;
+        this.delegationMaxDepth = maxDepth;
         return this;
     }
 

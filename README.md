@@ -289,6 +289,8 @@ Every call is checked against `SubscriptionRoutes` before sending: unknown or mi
 
 `client.identity()` reads device and account-linking signals (`/api/v1/identity/live-sessions`, access token only): `analyzeSync`, `analyze`, `accountLinks`, `getSession`, `relatedSessions`, `timeline`, `topSources` and `listSessions`. It returns risk flags, reason codes and the identity snapshot, not a verdict. `IdentityClient.isDeviceShared(accountLinks[, threshold])` and `linkReasons(accountLinks)` read an `accountLinks` answer.
 
+`analyzeSync` / `analyze` send a replay-protection `requestNonce` (1-200 characters); the SDK generates one per call when you give none (the server refuses a synchronous analysis without it, `identity.analysis.nonce_required`). A repeated attempt of the same call carries the same nonce and gets the stored result; a nonce reused with a different body is refused (`identity.analysis.nonce_reuse`).
+
 ### Agents calling your API or MCP tools
 
 When an AI agent calls your API or a tool of your own MCP server, there is no browser and no fingerprint. `client.identity().agents().verify(...)` checks the agent's HTTP message signature that reached your server and, optionally, an agent mandate: what the customer allowed the agent to do. The answer is evidence; Lunixi does not allow or deny anything, your rule decides.
@@ -297,7 +299,6 @@ When an AI agent calls your API or a tool of your own MCP server, there is no br
 // Once: the customer allows an agent to pay up to TRY 500 per payment, TRY 2,000 in total.
 Map<String, Object> mandate = client.identity().agentMandates().create(
         IdentityAgentMandateRequest.create("customer-42", "agent.example")   // your customer id, stored as a keyed hash
-                .actorId("assistant-01")
                 .limits("50000", "200000", "TRY")
                 .validUntil(Instant.now().plus(Duration.ofDays(30))));
 
@@ -371,6 +372,7 @@ try {
 - With `action`, `amount` is no longer required with a mandate: actions that move no money (`account.balance_read`) send none. The context may carry `accountRef`, `lookbackDays` (0-3660), `instrumentRef` and `institutionRef` for actions limited by data scope or by an allow-list.
 - `argumentsDigest(value)` is `sha256:` and the hex SHA-256 of the canonical JSON (RFC 8785) of the value; members are sorted, so key order does not matter. Whole numbers only (decided by value: `1.0` is `1`; a fraction is refused): pass amounts and decimals as strings, or it throws `ConfigurationException`.
 - The mandate is evidence: it does not start or stop a payment. Your own rule decides.
+- Integrity: `.integrity(true)` on the mandate request makes the mandate refuse a call whose agent signature does not cover the request body (forward `contentDigest` and `bodyDigest`, see below): nothing is debited or held and the reason is `body_not_bound`. `IdentityAgentMandateAction.requireBodyBound(boolean)` overrides it for one action type. The mandate answer shows `integrity` and `actions[].requireBodyBound` when set.
 
 #### User confirmation with a passkey
 
@@ -384,9 +386,21 @@ client.identity().agentConfirmationKeys().register(IdentityAgentConfirmationKeyR
 
 // A held amount, in three steps: reserve (verify with reserve(true)) → confirm → your tool → commit.
 IdentityAgentsClient agents = client.identity().agents();
-Map<String, Object> challenge = agents.createReservationConfirmationChallenge(reservationId);
-// Your page calls navigator.credentials.get({ publicKey: { challenge: <challenge.challenge, base64url-decoded>,
-// rpId: "shop.example.com", allowCredentials: [...] } }) and posts the result back to your server.
+Map<String, Object> challenge = agents.createReservationConfirmationChallenge(reservationId,
+        "TR** **** **** **** **** **26");   // the recipient masked by you: at most 6 digits, not stored
+if (!IdentityAgentsClient.verifyConfirmationChallenge(challenge)) {
+    agents.releaseReservation(reservationId, "order-42-release-1");   // not bound to its context: do not prompt
+    return;
+}
+Map<String, Object> context = (Map<String, Object>) challenge.get("context");
+if (!reservationId.equals(context.get("reservationId")) || !"12500".equals(context.get("amount"))) {
+    agents.releaseReservation(reservationId, "order-42-release-1");   // not the transaction you are about to run
+    return;
+}
+// Your page first shows challenge.statement exactly as returned (action, amount, currency, recipient,
+// agentPublisher). Only when the user accepts it does it call navigator.credentials.get({ publicKey: {
+// challenge: <challenge.challenge, base64url-decoded>, rpId: "shop.example.com", allowCredentials: [...] } })
+// and post the result back to your server.
 Map<String, Object> confirmed = agents.confirmReservation(reservationId, "order-42-confirm-1",
         IdentityAgentConfirmation.webauthn((String) challenge.get("challengeId"),
                 credentialId, clientDataJSON, authenticatorData, signature));   // all base64url
@@ -397,14 +411,22 @@ if (!"confirmed".equals(confirmed.get("outcome"))) {
 }
 try {
     runYourTransferTool(toolArguments);
-    // The hold is confirmed: the commit needs no assertion.
+    // The hold is confirmed: the commit needs no assertion. The binding fields are optional; each is
+    // compared with the confirmed hold only when given.
     agents.commitReservation(reservationId,
-            IdentityAgentReservationCommit.create("order-42-commit-1").amount("12500").argumentsDigest(digest));
+            IdentityAgentReservationCommit.create("order-42-commit-1").amount("12500").argumentsDigest(digest)
+                    .currency("TRY").action("transfer.fast").recipientRef("payee-001")
+                    .agentKeyId("agent-key-2026-01"));
 } catch (RuntimeException toolFailed) {
     agents.releaseReservation(reservationId, "order-42-release-1");   // the amount comes back
     throw toolFailed;
 }
+Map<String, Object> receipt = agents.getReservationReceipt(reservationId);   // stored at commit
 ```
+
+- The reservation challenge is derived: `challenge` = base64url(SHA-256(`serverNonce` bytes ‖ `contextDigest` bytes)) and `contextDigest` = SHA-256 of the canonical JSON of `context` (mandate, reservation, action, amount, currency, recipient hash when the hold has one, arguments digest, agent publisher, agent key, expiry). `IdentityAgentsClient.verifyConfirmationChallenge(answer)` recomputes both and compares them in constant time; a context whose `typ` is not `agent_confirmation_context`, whose `v` is not 1 or with a member that is not a string or null does not verify, and `contextDigest` may be left out. It does not check that the context is your transaction, so compare `context` with your own record. `IdentityAgentsClient.confirmationContextDigest(context)` and `IdentityAgentsClient.deriveConfirmationChallenge(serverNonce, contextDigest)` compute the two values on their own. Show `statement` (`action`, `amount`, `currency`, `recipient` when you sent one, `agentPublisher`) to the user before the passkey prompt, exactly as returned. A `recipientDisplay` is sent as given (the server trims it). One that is longer than 128 characters, blank, carries a control character or more than 6 digits throws `ConfigurationException` before sending (the message never carries the value).
+- Commit binding: `currency`, `action`, `recipientRef` (hashed by the server, never stored) and `agentKeyId` (the `keyid` of the agent call that runs the tool) are checked only when given. A mismatch answers `outcome` `currency_mismatch`, `action_mismatch`, `recipient_mismatch` or `agent_key_mismatch` with `applied` false; the hold stays open.
+- Receipt: `agents().getReservationReceipt(reservationId)` returns the receipt stored at commit: `receipt` (the agent verification with `verificationId`, `bodyBound` and the signature digest; the hold; the user's confirmation with the credential hash, challenge, context and statement digests; the commit time), `receiptDigest` (SHA-256 of its canonical JSON), `signingAlg`, `verifiable`, and `receiptJws` / `signingKid` only when `verifiable` (asymmetric signature). After the customer's data was erased `receipt` is null and `subjectErasedAt` is set. A hold without a receipt (not committed) throws `LunixiApiException` with status 404 and code `identity.agent_mandate.receipt_not_found`.
 
 - `confirmReservation` verifies the assertion and records it on the hold; the hold stays `reserved` (same expiry) and can still be released. Its `outcome` is `confirmed` (already confirmed: `confirmed` with `applied` false), `confirmation_invalid` with `confirmationReason`, `reservation_expired`, `reservation_committed` or `reservation_released`. You can also send the assertion directly with the commit (`IdentityAgentReservationCommit.confirmation(...)`).
 - Commit, confirm and release answers always carry `userConfirmed` (a verified confirmation is recorded on the hold). When the mandate itself was confirmed with a passkey, a verify that debits or holds reads `agent.mandate.userConfirmed: true`; that is not a confirmation of this use.
@@ -432,6 +454,151 @@ IdentityAgentHttpSignature signature = IdentityAgentHttpSignature.of("POST", "sh
 - The answer carries `bodyBound` (and `bodyDigestAlgorithm` when bound). `contentDigest(body)` hashes bytes as they are and a string as UTF-8.
 - When you chose an agent policy in the panel (`strict`, `balanced` or `observe`), verify answers carry `recommendation` (`decision` `allow`, `deny` or `require_confirmation`, `reasonCodes`, `policy`, `policyVersion`; with `observe` also `wouldDecide`). It is advice about the agent's call: it never starts or stops a payment and is not a fraud decision; your own rule still decides. A hold made by the call stays held until you release it. `agents().getPolicy()` reads the chosen policy (changed in the panel only).
 - `agents().listVerifications(IdentityAgentVerificationFilter.create().recommendation("deny").createdFrom(from))` and `agents().getVerification(verificationId)` read the durable record of every verification; a record that is not found throws with status 404 and code `identity.agent_verification.not_found`.
+
+#### Agent sessions
+
+An agent can log in with the user's mandate instead of the user's password. `openSession` verifies the agent's signature, debits one `auth.login` from the mandate and opens a short-lived session bound to the mandate, the customer and the agent (publisher and signing key). On each later call, `introspectSession` (or `verify` with `sessionToken`) tells whether the session is still valid and whether the calling agent is the one that opened it. Lunixi only records the session and reports its state: whether to let the agent in is your decision, and your own site session is not touched.
+
+```java
+IdentityAgentsClient agents = client.identity().agents();
+
+// Login: the agent signed its login request to your server.
+Map<String, Object> login = agents.openSession(
+        IdentityAgentSessionOpenRequest.create("mcp", mandateId, "customer-42", "login-42-0001")
+                .httpSignature(loginSignature)
+                .ttlSeconds(900).idleTimeoutSeconds(300)
+                .toolName("login"));
+Map<String, Object> session = (Map<String, Object>) login.get("session");
+if (!Boolean.TRUE.equals(session.get("opened"))) {
+    return refuseLogin((String) session.get("reason"));   // gate on session.opened, not on HTTP 200
+}
+if (Boolean.TRUE.equals(session.get("tokenReturned"))) {
+    // The token is returned once. Keep it on your server (encrypted at rest), never in a URL or a log.
+    sessionStore.save("customer-42", (String) session.get("id"), (String) session.get("token"));
+}
+
+// Each later agent call: the agent presents the token; check it with the signature of this call.
+Map<String, Object> state = (Map<String, Object>) agents.introspectSession(presentedToken, callSignature)
+        .get("session");
+if (!"active".equals(state.get("status")) || !"matched".equals(state.get("binding"))) {
+    return refuseCall();   // ended, expired, not_found, or another agent presented the token
+}
+
+// Logout.
+agents.endSession((String) session.get("id"), "logout");
+```
+
+- The mandate must be created with action catalog version 2 or later and allow `auth.login` (`IdentityAgentValues.ACTIONS`: `auth.login`, `auth.token_refresh`, `auth.logout`, `auth.signup`, `auth.password_reset`, `auth.session_list`; nature `access`). A mandate created earlier answers `opened: false` with `catalog_version_unsupported`; a mandate with 10 open sessions, `session_limit`.
+- A replay with the same idempotency key returns the same session id with `tokenReturned: false` and no `token` (`replayed: true`): use the token of the first answer. `ttlSeconds` is 60-86400 (default 900) and never past the mandate's `validUntil`; `idleTimeoutSeconds` is 60-3600 and is renewed on every valid use.
+- `verify(... .sessionToken(token))` answers `session` (`status`, `binding`) and does not debit or hold when the session is not active (`session_not_active`) or the calling agent did not open it (`session_binding_mismatch`); with an agent policy these are also recommendation reason codes. `listVerifications(IdentityAgentVerificationFilter.create().sessionId(id))` filters the records, and each record carries `sessionId`.
+- `introspectSession` answers `not_found` for an unknown token and for another merchant's token alike. `binding` (`IdentityAgentValues.SESSION_BINDINGS`) is present only when you sent a signature.
+- `refreshSession(sessionId, idempotencyKey[, ttlSeconds])` extends an active session (the token does not change; the mandate must allow `auth.token_refresh`); `refreshed: false` is an answer with a `reason`. `endSession(sessionId[, endReason])` is idempotent (`ended: false` when already over); `endReason` is `logout` (default) or `ended_by_merchant`. Revoking the mandate or erasing the customer ends its sessions at once.
+- `agentMandates().listSessions(mandateId, IdentityAgentSessionFilter.create().status("active"))` lists the sessions of a mandate (never the token).
+- The token never appears in an exception message, a URL or the `toString()` of `IdentityAgentVerifyRequest`. The answer of `openSession` is a plain `Map` that holds the token: do not log it.
+
+#### One customer's mandates
+
+`agentMandates().search(request)` lists every mandate one customer granted (delegated mandates of the same customer included), newest first, as a `RoutePage` like `list`. The customer id travels in the request body, never in a URL, and Lunixi does not store it.
+
+```java
+IdentityAgentMandateSearchRequest request = IdentityAgentMandateSearchRequest.create("customer-42").status("active").limit(50);
+RoutePage page = client.identity().agentMandates().search(request);
+page.items().forEach(mandate -> show(mandate.get("id")));
+// next page: the same request with .cursor(page.nextCursor().get()) while page.hasMore()
+```
+
+#### Emergency stop and bulk revoke
+
+The emergency stop suspends every agent operation of your account at once; bulk revoke withdraws every mandate of one customer or of one agent publisher.
+
+```java
+IdentityAgentsClient agents = client.identity().agents();
+IdentityAgentMandatesClient mandates = client.identity().agentMandates();
+
+// Stop: no agent debit, hold, confirmation, commit, session opening or refresh until you resume.
+agents.setEmergencyStop(true, "suspected agent abuse");
+
+// Revoke every mandate of one customer (or .issuerId(...): every mandate granted to one publisher), 500 per call.
+IdentityAgentMandateRevokeAllRequest revokeAll = IdentityAgentMandateRevokeAllRequest.create()
+        .subjectRef("customer-42").reason("customer_request");
+Map<String, Object> result;
+do {
+    result = mandates.revokeAll(revokeAll);   // the same request again while hasMore is true
+} while (Boolean.TRUE.equals(result.get("hasMore")));
+
+// Resume.
+agents.setEmergencyStop(false, null);
+```
+
+- While the stop is on, a debit or hold answers `agent_operations_suspended` (mandate outcome, `mandateConsumption.skippedReason`), commit and confirm answer the outcome `agent_operations_suspended` with the hold left open, and opening or refreshing a session is refused with the same reason. `verify` still returns evidence about who the agent is; with an agent policy the recommendation is `deny` with `agent_operations_suspended`. Ending sessions, revoking mandates and releasing holds keep working.
+- The reason is required when turning the stop on (at most 256 characters, not blank; refused before sending otherwise); a blank reason is not sent when turning it off. Setting the current state again changes nothing (`changed: false`). `getEmergencyStop()` answers who changed it, when and why, with recent changes; policy history entries written by the stop carry `change: "emergency_stop"`.
+- `revokeAll` takes exactly one of `subjectRef` and `issuerId` (refused before sending otherwise). Each mandate is revoked like `revoke`: its open holds are released (`releaseReason` `mandate_revoked`), its sessions end and its delegated mandates are revoked too. At most `IdentityAgentValues.REVOKE_ALL_BATCH_LIMIT` (500) mandates per call.
+
+#### Delegation chains
+
+A mandate created with `.delegation(2)` (`delegation: {allowed: true, maxDepth: 2}`) lets its agent hand a narrower mandate to another publisher's agent. You create the delegated mandate on behalf of the delegating agent, forwarding that agent's signature:
+
+```java
+Map<String, Object> child = client.identity().agentMandates().createDelegation(parentMandateId,
+        IdentityAgentMandateDelegationRequest.create(
+                        IdentityAgentMandateRequest.create("customer-42", "partner-agent.example")   // the receiving publisher
+                                .limits("10000", "50000", "TRY")
+                                .validUntil(Instant.now().plus(Duration.ofDays(7))),
+                        "delegation-42-0001")
+                .httpSignature(delegatingAgentSignature));   // verified like verify, replay-protected
+// child: parentMandateId, rootMandateId, depth, delegatedByIssuerId, replayed
+```
+
+- The delegated mandate must fit inside its parent: same customer and currency, scope a subset, every limit at most the parent's, validity inside the parent's, depth at most `delegation.maxDepth` (1-3; the root is depth 0). Constraints you leave out (count, lists, tools, actions, windows, confirmation threshold, body rule) are inherited from the parent by the server; the money limits follow the same rule as a create (left out only for catalog actions alone). Every use of the delegated mandate also counts against every ancestor; a refusal anywhere in the chain carries `refusedByMandateId` (and reasons `parent_not_active`, `issuer_inactive`).
+- A refusal throws `LunixiApiException` with status 400 and `IdentityAgentValues.ErrorCode.MANDATE_DELEGATION_REFUSED`; `details.field` and `details.reason` (`IdentityAgentValues.DELEGATION_REFUSAL_REASONS`) say why. A delegated mandate takes no passkey confirmation.
+- `getChain(mandateId)` answers the ancestors (root first) and the direct delegated mandates (ids, depth, status, publishers only). `list(IdentityAgentMandateFilter.create().parentMandateId(id))` pages through the direct delegated mandates. The receipt of a hold committed under a delegated mandate carries `chain`; an ancestor's reservation list shows the mirror of that hold with `delegatedFromMandateId`.
+
+#### Mandates that move no money
+
+When every action of a mandate moves no amount (data reads, access, settings), the limits may be left out:
+
+```java
+client.identity().agentMandates().create(IdentityAgentMandateRequest.create("customer-42", "agent.example")
+        .actions(List.of(IdentityAgentMandateAction.create("account.balance_read"),
+                IdentityAgentMandateAction.create("account.transactions_read")))
+        .validUntil(Instant.now().plus(Duration.ofDays(30))));
+```
+
+- Leaving the money limits out needs `actions` made of catalog codes only (`IdentityAgentValues.ACTIONS`, no `custom:` or unknown code), and then `confirmationAbove` and `velocity[].maxAmount` are refused before sending; which catalog actions carry no amount is the server's decision. Such a mandate refuses any use with an amount (`amount_not_allowed`), and its answer has `limits.perTransactionMax`, `totalMax` and `currency` `null`: read them null-safely.
+
+#### Trust layers and agent history
+
+"Verified" is not the same as "trusted": a verified publisher signature says who the agent is, not that it behaves well. Ask `verify` to name the layers separately, and to add the facts your account has about the publisher:
+
+```java
+Map<String, Object> evidence = client.identity().agents().verify(IdentityAgentVerifyRequest.create("mcp", "order-42-verify")
+        .httpSignature(signature)
+        .include(List.of("trust", "agentHistory")));
+// trust: publisher (verified | unverified | failed), session, bodyBound, userConfirmed, history
+// agentHistory: issuerId, firstSeenAt, lastSeenAt, last24h / last30d counts, windowCapped
+```
+
+- History is facts, not a score: first and last seen, verifications and failed proofs for the last 24 hours and 30 days (this call excluded); no customer data. It does not change the recommendation. With more than 10,000 verifications in 30 days `windowCapped` is true and the 30-day counts are a lower bound.
+- `agents().getIssuerHistory("agent.example", "agent-key-2026-01")` answers the full facts of one publisher registered for your account (also mandate refusals by reason, invalid confirmations, ended sessions by reason). The issuer id is percent-encoded in the path. A publisher that is not registered throws with status 404 and `IdentityAgentValues.ErrorCode.HISTORY_ISSUER_NOT_FOUND`.
+
+#### Agent endpoint domains and the publisher directory
+
+If your MCP or API server answers on a host that is not one of the origins of your identity publishable keys, register it as an agent endpoint domain; the agent signature's `@authority` may then be that host. Passkey origins are not affected.
+
+```java
+IdentityAgentsClient agents = client.identity().agents();
+agents.addEndpointDomain("mcp.shop.example");
+Map<String, Object> domains = agents.listEndpointDomains();   // items, maxItems
+agents.removeEndpointDomain(domainId);
+
+// Known agent publishers curated by Lunixi: enable one instead of registering it by hand.
+Map<String, Object> directory = agents.listPublisherDirectory();   // items
+agents.enablePublisherDirectoryEntry("example-agent");
+agents.disablePublisherDirectoryEntry("example-agent");
+```
+
+- A domain is a host with an optional port (`api.shop.example:8443`): no scheme, path, wildcard, user info, whitespace or IP address, at least two labels. One the server would refuse throws `ConfigurationException` before sending (`IdentityAgentValues.ENDPOINT_DOMAIN_REJECTIONS` lists the reasons). Adding a registered domain again answers `added: false`. At most 50 per account: one more is 409 `ENDPOINT_DOMAIN_LIMIT_REACHED`.
+- Enabling a directory entry is idempotent (`changed: false`). A suspended entry is 409 `PUBLISHER_DIRECTORY_ENTRY_SUSPENDED`; a publisher you registered by hand, 409 `PUBLISHER_DIRECTORY_ISSUER_CONFLICT`; an unknown entry, 404. When Lunixi suspends an entry, the publisher becomes inactive for every account that enabled it (no verification, mandate debits stop with `issuer_inactive`).
 
 ## Marketplace
 

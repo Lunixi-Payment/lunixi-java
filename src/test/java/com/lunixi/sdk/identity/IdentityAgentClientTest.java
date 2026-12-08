@@ -94,10 +94,10 @@ class IdentityAgentClientTest {
         assertEquals("/api/v1/identity/agents/verify", IdentityRoutes.route("verifyAgent").path());
         assertEquals(List.of("agentProof", "surface", "idempotencyKey"), IdentityRoutes.route("verifyAgent").required());
         assertEquals("/api/v1/identity/agent-mandates", IdentityRoutes.route("createAgentMandate").path());
-        assertEquals(28, IdentityAgentValues.ErrorCode.ALL.size());
-        assertEquals(70, IdentityAgentValues.ACTIONS.size());
-        assertEquals(13, IdentityAgentValues.ACTION_FAMILIES.size());
-        assertEquals(26, IdentityAgentValues.MANDATE_REASON_CODES.size());
+        assertEquals(49, IdentityAgentValues.ErrorCode.ALL.size());
+        assertEquals(76, IdentityAgentValues.ACTIONS.size());
+        assertEquals(14, IdentityAgentValues.ACTION_FAMILIES.size());
+        assertEquals(31, IdentityAgentValues.MANDATE_REASON_CODES.size());
         assertEquals(List.of("reserved", "committed", "released", "expired", "rejected"),
                 IdentityAgentValues.RESERVATION_STATUSES);
         assertEquals("/api/v1/identity/agents/reservations/:reservationId/commit",
@@ -217,7 +217,7 @@ class IdentityAgentClientTest {
         transport.enqueue(200, "{\"success\":true,\"code\":\"identity.agent_mandate.created\",\"data\":" + MANDATE
                 + "}");
         Map<String, Object> mandate = identity.agentMandates().create(IdentityAgentMandateRequest
-                .create("customer-test-42", "agent.example").actorId("assistant-01")
+                .create("customer-test-42", "agent.example")
                 .limits("50000", "200000", "TRY").maxCount(10)
                 .productContexts(List.of("direct_api"))
                 .validUntil(VALID_UNTIL));
@@ -235,6 +235,13 @@ class IdentityAgentClientTest {
         assertEquals("2027-01-08T00:00:00.000Z", body.get("validUntil"));
         assertEquals(Map.of("type", "account", "id", "customer-test-42"), body.get("subject"));
         assertEquals(Map.of("productContexts", List.of("direct_api")), body.get("scope"));
+        // A mandate is granted to the publisher's agent: only issuerId is sent.
+        assertEquals(Map.of("issuerId", "agent.example"), body.get("agent"));
+        // A mandate created before actors were removed still shows agent.actorId in the view.
+        assertEquals("assistant-01", ((Map<String, Object>) mandate.get("agent")).get("actorId"));
+        // The request type has no way to name an agent actor (the server refuses agent.actorId).
+        assertThrows(NoSuchMethodException.class,
+                () -> IdentityAgentMandateRequest.class.getMethod("actorId", String.class));
     }
 
     @Test

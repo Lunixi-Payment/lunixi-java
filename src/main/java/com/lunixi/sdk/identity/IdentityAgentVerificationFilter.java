@@ -18,6 +18,7 @@ public final class IdentityAgentVerificationFilter {
     String mandateId;
     String action;
     String recommendation;
+    String sessionId;
     Instant createdFrom;
     Instant createdTo;
 
@@ -81,6 +82,15 @@ public final class IdentityAgentVerificationFilter {
      */
     public IdentityAgentVerificationFilter recommendation(String recommendation) {
         this.recommendation = recommendation;
+        return this;
+    }
+
+    /**
+     * @param sessionId an agent session UUID: the verification that opened the session and those made with its token
+     * @return this filter
+     */
+    public IdentityAgentVerificationFilter sessionId(String sessionId) {
+        this.sessionId = sessionId;
         return this;
     }
 

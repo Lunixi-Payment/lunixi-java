@@ -1,5 +1,8 @@
 package com.lunixi.sdk.identity;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /**
  * The request of {@link IdentityAgentsClient#verify(IdentityAgentVerifyRequest)}
  * ({@code POST /api/v1/identity/agents/verify}).
@@ -46,6 +49,8 @@ public final class IdentityAgentVerifyRequest {
     Integer reserveTtlSeconds;
     String action;
     String argumentsDigest;
+    String sessionToken;
+    List<String> include;
 
     private IdentityAgentVerifyRequest(String surface, String idempotencyKey) {
         this.surface = surface;
@@ -245,6 +250,33 @@ public final class IdentityAgentVerifyRequest {
      */
     public IdentityAgentVerifyRequest argumentsDigest(String argumentsDigest) {
         this.argumentsDigest = argumentsDigest;
+        return this;
+    }
+
+    /**
+     * @param sessionToken the agent session token the agent presented ({@code ags_} and 43 base64url characters,
+     *                     from {@link IdentityAgentsClient#openSession}). The answer then carries {@code session}
+     *                     ({@code status}, {@code binding}), and the mandate is not debited or held when the session is
+     *                     not active ({@code session_not_active}) or the agent that signed this call did not open it
+     *                     ({@code session_binding_mismatch}). A secret: {@link #toString()} never prints it.
+     * @return this request
+     */
+    public IdentityAgentVerifyRequest sessionToken(String sessionToken) {
+        this.sessionToken = sessionToken;
+        return this;
+    }
+
+    /**
+     * @param include optional answer blocks, values of {@link IdentityAgentValues#VERIFY_INCLUDE_VALUES}, each at most
+     *                once:
+     *                {@code trust} (the trust layers named separately: {@code publisher}, {@code session},
+     *                {@code bodyBound}, {@code userConfirmed}, {@code history}; "verified" is not "trusted") and
+     *                {@code agentHistory} (facts about the publisher at your account, not a score). {@code null} or
+     *                empty sends nothing and the answer is unchanged.
+     * @return this request
+     */
+    public IdentityAgentVerifyRequest include(List<String> include) {
+        this.include = include == null ? null : new ArrayList<>(include);
         return this;
     }
 

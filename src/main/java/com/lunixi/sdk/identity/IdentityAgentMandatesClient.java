@@ -25,9 +25,17 @@ import com.lunixi.sdk.internal.RouteRequest;
  *
  * <p>Every mandate carries {@code userConfirmation} ({@code method} {@code none} or {@code passkey},
  * {@code confirmed}, and when confirmed {@code confirmedAt} and {@code credentialIdHash}). After the customer's data
- * is erased, {@code subject.hash} is {@code null}, {@code subjectErasedAt} is set and the mandate is revoked. A
- * mandate limited to one agent actor ({@code agent.actorId}) refuses a call that does not present that actor
- * ({@code agent_mismatch}).
+ * is erased, {@code subject.hash} is {@code null}, {@code subjectErasedAt} is set and the mandate is revoked.
+ *
+ * <p>A mandate is granted to the publisher's agent ({@code agent.issuerId}); {@link #create} takes no agent actor.
+ * {@code agent.actorId} may be present in the view of mandates created before this change; such a mandate refuses a
+ * call that does not present that actor ({@code agent_mismatch}).
+ *
+ * <p>A mandate created with {@link IdentityAgentMandateRequest#delegation(int)} lets its agent create delegated
+ * mandates ({@link #createDelegation}); a mandate view then carries {@code delegation}, and a delegated mandate
+ * {@code parentMandateId}, {@code rootMandateId}, {@code depth} and {@code delegatedByIssuerId}. A mandate whose
+ * actions all move no amount may be created without limits; its view has {@code limits.perTransactionMax},
+ * {@code totalMax} and {@code currency} {@code null}, and it refuses a use with an amount ({@code amount_not_allowed}).
  */
 public final class IdentityAgentMandatesClient {
 
@@ -84,7 +92,8 @@ public final class IdentityAgentMandatesClient {
     /**
      * One page, newest first (keyset). Send {@link RoutePage#nextCursor()} back unchanged as the cursor.
      *
-     * @param filter {@code limit} (1-100), {@code cursor}, {@code status}, or {@code null}
+     * @param filter {@code limit} (1-100), {@code cursor}, {@code status}, {@code parentMandateId} (only the direct
+     *               delegated mandates of that mandate), or {@code null}
      * @return one page of mandates
      */
     public RoutePage list(IdentityAgentMandateFilter filter) {
@@ -137,7 +146,105 @@ public final class IdentityAgentMandatesClient {
     }
 
     /**
-     * Revokes a mandate; revoking a revoked mandate returns it unchanged.
+     * @param mandateId the mandate UUID
+     * @return the first page of the mandate's agent sessions, newest first
+     */
+    public RoutePage listSessions(String mandateId) {
+        return listSessions(mandateId, null);
+    }
+
+    /**
+     * The agent sessions of a mandate, newest first (keyset): {@code id}, {@code mandateId}, {@code status}
+     * ({@link IdentityAgentValues#SESSION_STATUSES}), {@code endReason}, {@code agent} ({@code issuerId},
+     * {@code keyId}), {@code createdAt}, {@code expiresAt}, {@code idleExpiresAt}, {@code lastSeenAt},
+     * {@code endedAt}, {@code endedBy}, {@code verificationId}, {@code subjectErased}; never the token. Send
+     * {@link RoutePage#nextCursor()} back unchanged as the cursor. A mandate that is not found throws with status 404
+     * and code {@link IdentityAgentValues.ErrorCode#MANDATE_NOT_FOUND}.
+     *
+     * @param mandateId the mandate UUID
+     * @param filter    {@code limit} (1-100), {@code cursor}, {@code status}, or {@code null}
+     * @return one page of sessions
+     */
+    public RoutePage listSessions(String mandateId, IdentityAgentSessionFilter filter) {
+        Map<String, String> params = RouteRequest.params("mandateId", AgentRequest.mandateId(mandateId));
+        Map<String, Object> query = AgentRequest.sessionListQuery(filter);
+        return new RoutePage(AgentRequest.rejectFailure(routes.send("listAgentMandateSessions", params, query,
+                null, null)));
+    }
+
+    /**
+     * Every mandate one customer granted (delegated mandates of the same customer included), newest first, in the same
+     * page shape as {@code list} ({@code POST /api/v1/identity/agent-mandates/search}). The customer id travels in the
+     * body, never in a URL, and is not stored by Lunixi; a refusal before sending never contains it. Mandates of an
+     * erased customer are not matched. For the next page send the same request with {@link RoutePage#nextCursor()}.
+     *
+     * @param request {@code subjectRef} (required), and optional {@code status}, {@code issuerId}, {@code limit},
+     *                {@code cursor}
+     * @return one page of mandates
+     */
+    public RoutePage search(IdentityAgentMandateSearchRequest request) {
+        Map<String, Object> body = AgentRequest.mandateSearchBody(request);
+        return new RoutePage(AgentRequest.rejectFailure(routes.send("searchAgentMandates", Map.of(), null, body,
+                null)));
+    }
+
+    /**
+     * Revokes every mandate of one customer ({@code subjectRef}) or of one agent publisher ({@code issuerId})
+     * ({@code POST /api/v1/identity/agent-mandates/revoke-all}). Each mandate is revoked like {@link #revoke}: its open
+     * holds are released ({@code releaseReason} {@code mandate_revoked}), its agent sessions end and its delegated
+     * mandates are revoked too. At most {@link IdentityAgentValues#REVOKE_ALL_BATCH_LIMIT} mandates per call:
+     * send the same request again while {@code hasMore} is true. Idempotent.
+     *
+     * @param request exactly one of {@code subjectRef} and {@code issuerId}, and an optional reason
+     * @return {@code selector} ({@code subject} or {@code issuer}), {@code mandatesRevoked}, {@code alreadyRevoked},
+     *         {@code reservationsReleased}, {@code sessionsEnded}, {@code processed}, {@code hasMore},
+     *         {@code batchLimit}
+     */
+    public Map<String, Object> revokeAll(IdentityAgentMandateRevokeAllRequest request) {
+        Map<String, Object> body = AgentRequest.revokeAllBody(request);
+        return RouteRequest.data(AgentRequest.rejectFailure(routes.send("revokeAllAgentMandates", Map.of(), null, body,
+                null)));
+    }
+
+    /**
+     * Creates a delegated mandate under a mandate
+     * ({@code POST /api/v1/identity/agent-mandates/{mandateId}/delegations}):
+     * the agent holding the parent mandate lets another publisher's agent act under a narrower mandate. The parent
+     * must allow delegation; the child must fit inside it (same customer and currency, scope a subset, limits and
+     * validity within the parent's, depth at most {@code delegation.maxDepth}); constraints left out are inherited.
+     * Every use of the child also counts against every ancestor. A refusal throws
+     * {@link com.lunixi.sdk.exception.LunixiApiException} with status 400 and code
+     * {@link IdentityAgentValues.ErrorCode#MANDATE_DELEGATION_REFUSED} ({@code details.field}, {@code details.reason}:
+     * {@link IdentityAgentValues#DELEGATION_REFUSAL_REASONS}).
+     *
+     * @param mandateId the parent mandate UUID
+     * @param request   the delegated mandate, the delegating agent's signature and the idempotency key
+     * @return the delegated mandate with {@code replayed} ({@code data})
+     */
+    public Map<String, Object> createDelegation(String mandateId, IdentityAgentMandateDelegationRequest request) {
+        Map<String, String> params = RouteRequest.params("mandateId", AgentRequest.mandateId(mandateId));
+        Map<String, Object> body = AgentRequest.delegationBody(request);
+        return RouteRequest.data(AgentRequest.rejectFailure(routes.send("createAgentMandateDelegation", params, null,
+                body, null)));
+    }
+
+    /**
+     * The delegation chain of a mandate ({@code GET /api/v1/identity/agent-mandates/{mandateId}/chain}).
+     *
+     * @param mandateId the mandate UUID
+     * @return {@code mandateId}, {@code depth}, {@code ancestors} (root first) and {@code children} (each {@code id},
+     *         {@code depth}, {@code status}, {@code agentIssuerId}, {@code delegatedByIssuerId}, {@code validUntil}),
+     *         {@code childrenHasMore}
+     */
+    public Map<String, Object> getChain(String mandateId) {
+        Map<String, String> params = RouteRequest.params("mandateId", AgentRequest.mandateId(mandateId));
+        return RouteRequest.data(AgentRequest.rejectFailure(routes.send("getAgentMandateChain", params, null, null,
+                null)));
+    }
+
+    /**
+     * Revokes a mandate; revoking a revoked mandate returns it unchanged. Its open holds are released, its agent
+     * sessions end and its delegated mandates are revoked too.
      *
      * @param mandateId the mandate UUID
      * @return the mandate ({@code data})

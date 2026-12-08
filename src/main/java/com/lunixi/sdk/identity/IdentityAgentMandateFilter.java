@@ -12,6 +12,7 @@ public final class IdentityAgentMandateFilter {
     Integer limit;
     String cursor;
     String status;
+    String parentMandateId;
 
     private IdentityAgentMandateFilter() {
     }
@@ -48,11 +49,21 @@ public final class IdentityAgentMandateFilter {
         return this;
     }
 
+    /**
+     * @param parentMandateId only the direct delegated mandates of this mandate (a UUID)
+     * @return this filter
+     */
+    public IdentityAgentMandateFilter parentMandateId(String parentMandateId) {
+        this.parentMandateId = parentMandateId;
+        return this;
+    }
+
     IdentityAgentMandateFilter copy() {
         IdentityAgentMandateFilter copy = new IdentityAgentMandateFilter();
         copy.limit = limit;
         copy.cursor = cursor;
         copy.status = status;
+        copy.parentMandateId = parentMandateId;
         return copy;
     }
 }

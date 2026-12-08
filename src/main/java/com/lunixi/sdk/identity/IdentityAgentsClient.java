@@ -29,6 +29,11 @@ import com.lunixi.sdk.internal.RouteRequest;
  * {@code agent.mandate.userConfirmed} is true when the mandate itself was confirmed with a passkey when it was
  * created ({@code mandateUserConfirmed} of the debit / hold); that is not a confirmation of this use. Answers may
  * carry fields added later: keep what you do not know.
+ *
+ * <p>With {@link IdentityAgentVerifyRequest#include} the answer also names the trust layers ({@code trust}:
+ * {@code publisher}, {@code session}, {@code bodyBound}, {@code userConfirmed}, {@code history}) and the facts about
+ * the publisher ({@code agentHistory}). "Verified" is not the same as "trusted", and history is facts, not a score.
+ * A refusal under a delegated mandate carries {@code refusedByMandateId}.
  */
 public final class IdentityAgentsClient {
 
@@ -66,12 +71,15 @@ public final class IdentityAgentsClient {
      * hold), and when they apply {@code confirmationRequired} (the hold needs the user's confirmation) and
      * {@code confirmationReason}
      * ({@link IdentityAgentValues#CONFIRMATION_REASON_CODES}). With {@code confirmation_required} or
-     * {@code confirmation_invalid} the hold stays open: get a new challenge and commit again. A reservation that is not
-     * found throws {@link com.lunixi.sdk.exception.LunixiApiException} with status 404 and code
+     * {@code confirmation_invalid} the hold stays open: get a new challenge and commit again. {@code currency},
+     * {@code action}, {@code recipientRef} and {@code agentKeyId} are compared with the hold only when given
+     * ({@code currency_mismatch}, {@code action_mismatch}, {@code recipient_mismatch}, {@code agent_key_mismatch}; the
+     * hold stays open). A committed hold gets a transaction receipt ({@link #getReservationReceipt(String)}). A
+     * reservation that is not found throws {@link com.lunixi.sdk.exception.LunixiApiException} with status 404 and code
      * {@link IdentityAgentValues.ErrorCode#RESERVATION_NOT_FOUND}.
      *
      * @param reservationId {@code mandateReservation.reservationId} (a UUID)
-     * @param request       the idempotency key, and the amount and digest of the hold
+     * @param request       the idempotency key, the amount and digest of the hold, and the binding fields
      * @return the outcome ({@code data})
      */
     public Map<String, Object> commitReservation(String reservationId, IdentityAgentReservationCommit request) {
@@ -126,23 +134,111 @@ public final class IdentityAgentsClient {
     }
 
     /**
-     * A single-use challenge (5 minutes, never past the hold's expiry) for the user's confirmation of an open hold
-     * ({@code POST /api/v1/identity/agents/reservations/{reservationId}/confirmation-challenge}). Run the passkey
-     * prompt on your page with {@code challenge} (base64url, used as is), then send the assertion as
-     * {@link IdentityAgentReservationCommit#confirmation(IdentityAgentConfirmation)}.
-     *
-     * <p>The answer is {@code challengeId}, {@code challenge}, {@code purpose} ({@code reservation_commit}),
-     * {@code expiresAt}. A reservation that is not found throws {@link com.lunixi.sdk.exception.LunixiApiException}
-     * with status 404 and code {@link IdentityAgentValues.ErrorCode#RESERVATION_NOT_FOUND}; one that is no longer
-     * open, 409 {@link IdentityAgentValues.ErrorCode#RESERVATION_NOT_OPEN}.
+     * {@link #createReservationConfirmationChallenge(String, String)} without a recipient: the statement then has no
+     * {@code recipient}.
      *
      * @param reservationId {@code mandateReservation.reservationId} (a UUID)
      * @return the challenge ({@code data})
      */
     public Map<String, Object> createReservationConfirmationChallenge(String reservationId) {
+        return createReservationConfirmationChallenge(reservationId, null);
+    }
+
+    /**
+     * A single-use challenge (5 minutes, never past the hold's expiry) for the user's confirmation of an open hold
+     * ({@code POST /api/v1/identity/agents/reservations/{reservationId}/confirmation-challenge}). The challenge is
+     * derived from the transaction: check the answer with {@link #verifyConfirmationChallenge(Map)}, show
+     * {@code statement} to the user exactly as returned, and only then run the passkey prompt on your page with
+     * {@code challenge} (base64url, used as is). Send the assertion to {@link #confirmReservation} or as
+     * {@link IdentityAgentReservationCommit#confirmation(IdentityAgentConfirmation)}.
+     *
+     * <p>The answer is {@code challengeId}, {@code challenge}, {@code purpose} ({@code reservation_commit}),
+     * {@code expiresAt}, {@code serverNonce} (32 bytes, base64url), {@code contextDigest} (lowercase hex SHA-256 of the
+     * canonical JSON of {@code context}), {@code context} ({@code typ}, {@code v}, {@code mandateId},
+     * {@code reservationId}, {@code action}, {@code amount}, {@code currency}, {@code recipientHash} when the hold has
+     * a recipient, {@code argumentsDigest}, {@code agentIssuerId}, {@code agentKeyId}, {@code expiresAt}) and
+     * {@code statement} ({@code action}, {@code amount}, {@code currency}, {@code recipient} when you sent one,
+     * {@code agentPublisher}). A reservation that is not found throws
+     * {@link com.lunixi.sdk.exception.LunixiApiException} with status 404 and code
+     * {@link IdentityAgentValues.ErrorCode#RESERVATION_NOT_FOUND}; one that is no longer open, 409
+     * {@link IdentityAgentValues.ErrorCode#RESERVATION_NOT_OPEN}.
+     *
+     * @param reservationId    {@code mandateReservation.reservationId} (a UUID)
+     * @param recipientDisplay the recipient as you will show it, masked by you ({@code TR** **** **** **** **** **26}):
+     *                         at most 128 characters, not blank, no control characters, at most 6 digits; sent as
+     *                         given (the server trims it), returned in {@code statement.recipient} and not stored.
+     *                         {@code null} sends no body
+     * @return the challenge ({@code data})
+     */
+    public Map<String, Object> createReservationConfirmationChallenge(String reservationId, String recipientDisplay) {
         Map<String, String> params = RouteRequest.params("reservationId", AgentRequest.reservationId(reservationId));
+        Map<String, Object> body = AgentRequest.challengeBody(recipientDisplay);
         return RouteRequest.data(AgentRequest.rejectFailure(routes.send("createAgentReservationConfirmationChallenge",
-                params, null, null, null)));
+                params, null, body, null)));
+    }
+
+    /**
+     * The transaction receipt of a committed hold
+     * ({@code GET /api/v1/identity/agents/reservations/{reservationId}/receipt}): {@code reservationId},
+     * {@code mandateId}, {@code receipt} (the agent verification with {@code verificationId}, {@code bodyBound} and the
+     * signature digest; the hold; the user's confirmation with the credential hash, challenge, context and statement
+     * digests; the commit time; {@code null} after the customer's data was erased), {@code receiptDigest} (SHA-256 of
+     * the canonical JSON of {@code receipt}), {@code signingAlg}, {@code verifiable}, {@code receiptJws} and
+     * {@code signingKid} (only when {@code verifiable}), {@code createdAt} and {@code subjectErasedAt} (only after an
+     * erasure). A reservation that is not found throws {@link com.lunixi.sdk.exception.LunixiApiException} with
+     * status 404 and code {@link IdentityAgentValues.ErrorCode#RESERVATION_NOT_FOUND}; one without a receipt (not
+     * committed), 404 {@link IdentityAgentValues.ErrorCode#RECEIPT_NOT_FOUND}.
+     *
+     * @param reservationId {@code mandateReservation.reservationId} (a UUID)
+     * @return the receipt ({@code data})
+     */
+    public Map<String, Object> getReservationReceipt(String reservationId) {
+        Map<String, String> params = RouteRequest.params("reservationId", AgentRequest.reservationId(reservationId));
+        return RouteRequest.data(AgentRequest.rejectFailure(routes.send("getAgentReservationReceipt", params, null,
+                null, null)));
+    }
+
+    /**
+     * Whether a reservation challenge (the answer of {@link #createReservationConfirmationChallenge(String, String)})
+     * is consistent: {@code challenge} is {@code base64url(SHA-256(serverNonce bytes ‖ contextDigest bytes))} of the
+     * digest of {@code context}, and {@code contextDigest}, when present, is that digest (the lowercase hex SHA-256 of
+     * the canonical JSON of {@code context}); both compared in constant time. Anything malformed, a context whose
+     * {@code typ} is not {@code agent_confirmation_context}, whose {@code v} is not 1 or with a member other than
+     * {@code v} that is not a string or null, or an answer without {@code serverNonce} / {@code context} (a challenge
+     * that is not derived) answers {@code false}. It does not check that the context is the transaction you expect:
+     * compare {@code context} with your own record before showing the statement. No request is sent.
+     *
+     * @param answer the challenge answer, as returned
+     * @return {@code true} when the challenge is derived from the context
+     * @throws com.lunixi.sdk.exception.ConfigurationException when {@code answer} is {@code null}
+     */
+    public static boolean verifyConfirmationChallenge(Map<String, ?> answer) {
+        return AgentConfirmationChallenge.verify(answer);
+    }
+
+    /**
+     * {@code contextDigest} of a confirmation context: the lowercase hex SHA-256 of its canonical JSON.
+     *
+     * @param context the {@code context} of the challenge answer
+     * @return 64 lowercase hex characters
+     * @throws com.lunixi.sdk.exception.ConfigurationException when {@code context} is {@code null} or holds a value
+     *                                                         canonical JSON cannot encode
+     */
+    public static String confirmationContextDigest(Map<String, ?> context) {
+        return AgentConfirmationChallenge.contextDigest(context);
+    }
+
+    /**
+     * The {@code challenge} derived from a server nonce and a context digest:
+     * {@code base64url(SHA-256(serverNonce bytes ‖ contextDigest bytes))} without padding.
+     *
+     * @param serverNonce   the base64url of 32 bytes
+     * @param contextDigest 64 lowercase hex characters
+     * @return the challenge (43 base64url characters)
+     * @throws com.lunixi.sdk.exception.ConfigurationException for a malformed input (the message never carries it)
+     */
+    public static String deriveConfirmationChallenge(String serverNonce, String contextDigest) {
+        return AgentConfirmationChallenge.derive(serverNonce, contextDigest);
     }
 
     /** @return the first page of verification records, newest first */
@@ -195,6 +291,261 @@ public final class IdentityAgentsClient {
     public Map<String, Object> getPolicy() {
         return RouteRequest.data(AgentRequest.rejectFailure(routes.send("getAgentPolicy", Map.of(), null, null,
                 null)));
+    }
+
+    /**
+     * Opens an agent session ({@code POST /api/v1/identity/agents/sessions}): the agent logs in with the user's
+     * mandate instead of the user's password. The proof is verified as in {@link #verify}, the mandate must allow
+     * {@code auth.login} (a mandate created before action catalog version 2 cannot open sessions) and one login is
+     * debited; the session is bound to the mandate, the customer and the agent (publisher and signing key).
+     *
+     * <p>The answer is the evidence of {@link #verify} plus {@code session}: {@code {opened: true, id, mandateId,
+     * token, tokenReturned, expiresAt, idleExpiresAt}} or {@code {opened: false, reason}}. Gate on
+     * {@code session.opened}, not on the HTTP status. The token is returned once: keep it on your server (never in a
+     * URL or a log); a replay with the same idempotency key returns the same session id without {@code token}
+     * ({@code tokenReturned} false, top-level {@code replayed} true). At most 10 open sessions per mandate
+     * ({@code session_limit}). Evidence only: whether to let the agent in is your decision.
+     *
+     * @param request the login request
+     * @return the evidence and the session ({@code data})
+     */
+    public Map<String, Object> openSession(IdentityAgentSessionOpenRequest request) {
+        Map<String, Object> body = AgentRequest.sessionOpenBody(request);
+        return RouteRequest.data(AgentRequest.rejectFailure(routes.send("openAgentSession", Map.of(), null, body,
+                null)));
+    }
+
+    /**
+     * {@link #introspectSession(String, IdentityAgentHttpSignature)} without a proof: no {@code binding} in the
+     * answer.
+     *
+     * @param sessionToken the token the agent presented
+     * @return the session state ({@code data})
+     */
+    public Map<String, Object> introspectSession(String sessionToken) {
+        return introspectSession(sessionToken, null);
+    }
+
+    /**
+     * Whether a session token is still valid and, with the signature of the agent's current call, whether that agent
+     * opened it ({@code POST /api/v1/identity/agents/sessions/introspect}). The answer is {@code session}
+     * ({@code status}: {@link IdentityAgentValues#SESSION_LOOKUP_STATUSES}; {@code id}, {@code mandateId},
+     * {@code expiresAt}, {@code idleExpiresAt}, {@code endReason}, and {@code binding}
+     * ({@link IdentityAgentValues#SESSION_BINDINGS}) only with a proof), {@code recommendation} when you chose a
+     * policy, and {@code checkedAt}. Allow the call only for {@code active} (and {@code matched} when you sent a
+     * proof). An unknown token and another merchant's token both answer {@code not_found}. An active session's idle
+     * timeout is renewed; an ended or expired one is never revived. The token travels in the body and never appears
+     * in an exception.
+     *
+     * @param sessionToken  the token the agent presented ({@code ags_} and 43 base64url characters)
+     * @param httpSignature the forwarded signature of the agent's current call, or {@code null}
+     * @return the session state ({@code data})
+     */
+    public Map<String, Object> introspectSession(String sessionToken, IdentityAgentHttpSignature httpSignature) {
+        Map<String, Object> body = AgentRequest.sessionIntrospectBody(sessionToken, httpSignature);
+        return RouteRequest.data(AgentRequest.rejectFailure(routes.send("introspectAgentSession", Map.of(), null,
+                body, null)));
+    }
+
+    /**
+     * {@link #refreshSession(String, String, Integer)} with the life given at opening.
+     *
+     * @param sessionId      the session UUID ({@code session.id})
+     * @param idempotencyKey 8-128 of {@code A-Z a-z 0-9 . _ : -}, sent in the body
+     * @return the outcome ({@code data})
+     */
+    public Map<String, Object> refreshSession(String sessionId, String idempotencyKey) {
+        return refreshSession(sessionId, idempotencyKey, null);
+    }
+
+    /**
+     * Extends an active session within the mandate's validity
+     * ({@code POST /api/v1/identity/agents/sessions/{sessionId}/refresh}); the token does not change. The mandate must
+     * allow {@code auth.token_refresh} (one use is debited). The answer is {@code refreshed}, {@code replayed},
+     * {@code reason} when not refreshed ({@code session_not_active} or a mandate reason) and {@code session} (the
+     * session view, never the token). A session that is not found throws
+     * {@link com.lunixi.sdk.exception.LunixiApiException} with status 404.
+     *
+     * @param sessionId      the session UUID ({@code session.id})
+     * @param idempotencyKey 8-128 of {@code A-Z a-z 0-9 . _ : -}, sent in the body
+     * @param ttlSeconds     the new life, 60-86400 seconds, or {@code null} for the life given at opening
+     * @return the outcome ({@code data})
+     */
+    public Map<String, Object> refreshSession(String sessionId, String idempotencyKey, Integer ttlSeconds) {
+        Map<String, String> params = RouteRequest.params("sessionId", AgentRequest.sessionId(sessionId));
+        Map<String, Object> body = AgentRequest.sessionRefreshBody(idempotencyKey, ttlSeconds);
+        return RouteRequest.data(AgentRequest.rejectFailure(routes.send("refreshAgentSession", params, null, body,
+                null)));
+    }
+
+    /**
+     * {@link #endSession(String, String)} with {@code logout}.
+     *
+     * @param sessionId the session UUID ({@code session.id})
+     * @return the outcome ({@code data})
+     */
+    public Map<String, Object> endSession(String sessionId) {
+        return endSession(sessionId, null);
+    }
+
+    /**
+     * Ends a session at once ({@code POST /api/v1/identity/agents/sessions/{sessionId}/end}). Idempotent: an already
+     * ended or expired session answers {@code ended} false. The answer is {@code ended} and {@code session}. A session
+     * that is not found throws {@link com.lunixi.sdk.exception.LunixiApiException} with status 404.
+     *
+     * @param sessionId the session UUID ({@code session.id})
+     * @param endReason {@code logout} or {@code ended_by_merchant}
+     *                  ({@link IdentityAgentValues#SESSION_REQUESTED_END_REASONS}), or {@code null} (logout)
+     * @return the outcome ({@code data})
+     */
+    public Map<String, Object> endSession(String sessionId, String endReason) {
+        Map<String, String> params = RouteRequest.params("sessionId", AgentRequest.sessionId(sessionId));
+        Map<String, Object> body = AgentRequest.sessionEndBody(endReason);
+        return RouteRequest.data(AgentRequest.rejectFailure(routes.send("endAgentSession", params, null, body,
+                null)));
+    }
+
+    /**
+     * The agent emergency stop ({@code GET /api/v1/identity/agents/policy/emergency-stop}).
+     *
+     * @return {@code suspended}, {@code version}, {@code changedBy}, {@code changedAt}, {@code reason} (of the last
+     *         change; {@code null} when never changed) and {@code history} (recent changes, newest first)
+     */
+    public Map<String, Object> getEmergencyStop() {
+        return RouteRequest.data(AgentRequest.rejectFailure(routes.send("getAgentEmergencyStop", Map.of(), null, null,
+                null)));
+    }
+
+    /**
+     * Turns the agent emergency stop on or off ({@code PUT /api/v1/identity/agents/policy/emergency-stop}). While it is
+     * on, no agent debit, hold, confirmation, commit, session opening or session refresh happens (reason
+     * {@code agent_operations_suspended}); {@link #verify} still returns evidence and, with an agent policy, recommends
+     * {@code deny}. Ending sessions, revoking mandates and releasing holds keep working. Setting the current state
+     * again changes nothing ({@code changed: false}).
+     *
+     * @param suspended true to stop agent operations, false to resume them
+     * @param reason    required when {@code suspended} is true (at most 256 characters, not blank); otherwise optional
+     * @return {@code changed} and the stop as {@link #getEmergencyStop()} returns it
+     */
+    public Map<String, Object> setEmergencyStop(boolean suspended, String reason) {
+        Map<String, Object> body = AgentRequest.emergencyStopBody(suspended, reason);
+        return RouteRequest.data(AgentRequest.rejectFailure(routes.send("setAgentEmergencyStop", Map.of(), null, body,
+                null)));
+    }
+
+    /**
+     * @param issuerId an agent publisher registered for your account
+     * @return its history, see {@link #getIssuerHistory(String, String)}
+     */
+    public Map<String, Object> getIssuerHistory(String issuerId) {
+        return getIssuerHistory(issuerId, null);
+    }
+
+    /**
+     * Facts about one agent publisher registered for your account
+     * ({@code GET /api/v1/identity/agents/issuers/{issuerId}/history}; the issuer id is percent-encoded): facts, not a
+     * score. A publisher that is not registered throws {@link com.lunixi.sdk.exception.LunixiApiException} with status
+     * 404 and code {@link IdentityAgentValues.ErrorCode#HISTORY_ISSUER_NOT_FOUND}.
+     *
+     * @param issuerId an agent publisher (1-128 of {@code A-Z a-z 0-9 . _ : / @ -})
+     * @param keyId    one signing key of the publisher (same format), or {@code null}
+     * @return {@code issuerId}, {@code keyId}, {@code firstSeenAt}, {@code lastSeenAt}, {@code last24h} and
+     *         {@code last30d} ({@code verifications}, {@code failedProofs}), {@code windowCapped},
+     *         {@code mandateRefusals} and {@code sessionsEnded} (counts by reason per window),
+     *         {@code invalidConfirmations}, {@code computedAt}
+     */
+    public Map<String, Object> getIssuerHistory(String issuerId, String keyId) {
+        Map<String, String> params = RouteRequest.params("issuerId", AgentRequest.issuerId(issuerId));
+        Map<String, Object> query = AgentRequest.issuerHistoryQuery(keyId);
+        return RouteRequest.data(AgentRequest.rejectFailure(routes.send("getAgentIssuerHistory", params, query, null,
+                null)));
+    }
+
+    /**
+     * Your agent endpoint domains ({@code GET /api/v1/identity/agents/endpoint-domains}): the hosts of your MCP / API
+     * servers. A verify signature whose {@code @authority} is one of them, or one of the origins of your identity
+     * publishable keys, is accepted. Passkey origins are not affected.
+     *
+     * @return {@code items} ({@code id}, {@code domain}, {@code createdBy}, {@code createdAt}) and {@code maxItems}
+     */
+    public Map<String, Object> listEndpointDomains() {
+        return RouteRequest.data(AgentRequest.rejectFailure(routes.send("listAgentEndpointDomains", Map.of(), null,
+                null, null)));
+    }
+
+    /**
+     * Adds an agent endpoint domain ({@code POST /api/v1/identity/agents/endpoint-domains}). A domain the server would
+     * refuse fails with a {@link com.lunixi.sdk.exception.ConfigurationException} before sending. Adding a registered
+     * domain again changes nothing ({@code added: false}). At most
+     * {@link IdentityAgentValues#ENDPOINT_DOMAIN_MAX} per account; one more throws with status 409 and code
+     * {@link IdentityAgentValues.ErrorCode#ENDPOINT_DOMAIN_LIMIT_REACHED}.
+     *
+     * @param domain a host with an optional port ({@code mcp.shop.example}, {@code api.shop.example:8443}): no scheme,
+     *               path, wildcard or IP address; sent as given (the server stores it lower-cased)
+     * @return {@code added} and {@code domain}
+     */
+    public Map<String, Object> addEndpointDomain(String domain) {
+        Map<String, Object> body = AgentRequest.endpointDomainBody(domain);
+        return RouteRequest.data(AgentRequest.rejectFailure(routes.send("addAgentEndpointDomain", Map.of(), null, body,
+                null)));
+    }
+
+    /**
+     * Removes an agent endpoint domain ({@code DELETE /api/v1/identity/agents/endpoint-domains/{domainId}}); it takes
+     * effect for the next verification. Not found throws with status 404 and code
+     * {@link IdentityAgentValues.ErrorCode#ENDPOINT_DOMAIN_NOT_FOUND}.
+     *
+     * @param domainId the domain's {@code id} (a UUID)
+     * @return {@code removed} and {@code domain}
+     */
+    public Map<String, Object> removeEndpointDomain(String domainId) {
+        Map<String, String> params = RouteRequest.params("domainId", AgentRequest.uuid(domainId, "domainId"));
+        return RouteRequest.data(AgentRequest.rejectFailure(routes.send("removeAgentEndpointDomain", params, null,
+                null, null)));
+    }
+
+    /**
+     * The shared agent publisher directory curated by Lunixi
+     * ({@code GET /api/v1/identity/agents/publisher-directory}). A suspended entry makes the publisher inactive for
+     * every account that enabled it.
+     *
+     * @return {@code items} ({@code directoryId}, {@code displayName}, {@code issuerId}, {@code signatureAgent},
+     *         {@code keyDirectoryUrl}, {@code status}, {@code enabled}, {@code issuerStatus}, {@code updatedAt})
+     */
+    public Map<String, Object> listPublisherDirectory() {
+        return RouteRequest.data(AgentRequest.rejectFailure(routes.send("listAgentPublisherDirectory", Map.of(), null,
+                null, null)));
+    }
+
+    /**
+     * Registers a directory publisher for your account without manual setup
+     * ({@code POST /api/v1/identity/agents/publisher-directory/{directoryId}/enable}); idempotent ({@code changed:
+     * false} when already enabled). Unknown: 404 {@link IdentityAgentValues.ErrorCode#PUBLISHER_DIRECTORY_NOT_FOUND};
+     * suspended: 409 {@link IdentityAgentValues.ErrorCode#PUBLISHER_DIRECTORY_ENTRY_SUSPENDED}; registered by hand:
+     * 409 {@link IdentityAgentValues.ErrorCode#PUBLISHER_DIRECTORY_ISSUER_CONFLICT}.
+     *
+     * @param directoryId the entry's {@code directoryId}
+     * @return {@code changed} and {@code entry}
+     */
+    public Map<String, Object> enablePublisherDirectoryEntry(String directoryId) {
+        Map<String, String> params = RouteRequest.params("directoryId", AgentRequest.directoryId(directoryId));
+        return RouteRequest.data(AgentRequest.rejectFailure(routes.send("enableAgentPublisherDirectoryEntry", params,
+                null, null, null)));
+    }
+
+    /**
+     * Makes a directory publisher inactive for your account
+     * ({@code DELETE /api/v1/identity/agents/publisher-directory/{directoryId}}). An entry that is not enabled for
+     * your account throws with status 404 and code
+     * {@link IdentityAgentValues.ErrorCode#PUBLISHER_DIRECTORY_NOT_ENABLED}.
+     *
+     * @param directoryId the entry's {@code directoryId}
+     * @return {@code changed} and {@code directoryId}
+     */
+    public Map<String, Object> disablePublisherDirectoryEntry(String directoryId) {
+        Map<String, String> params = RouteRequest.params("directoryId", AgentRequest.directoryId(directoryId));
+        return RouteRequest.data(AgentRequest.rejectFailure(routes.send("disableAgentPublisherDirectoryEntry", params,
+                null, null, null)));
     }
 
     /**

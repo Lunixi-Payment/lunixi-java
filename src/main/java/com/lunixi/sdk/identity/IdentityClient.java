@@ -1,6 +1,8 @@
 package com.lunixi.sdk.identity;
 
+import java.security.SecureRandom;
 import java.util.ArrayList;
+import java.util.HexFormat;
 import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -34,6 +36,8 @@ public final class IdentityClient {
     private static final List<String> OBJECT_FIELDS = List.of("customer", "device", "session", "source", "account",
             "metadata");
 
+    private static final SecureRandom RANDOM = new SecureRandom();
+
     private final RouteRequest routes;
     private final IdentityAgentsClient agents;
     private final IdentityAgentMandatesClient agentMandates;
@@ -66,7 +70,14 @@ public final class IdentityClient {
 
     /**
      * Synchronous analysis: {@code {subjectType?, subjectId?, productContext?, integrationMode?, customer?, device?,
-     * session?, source?, account?, metadata?, paymentId?}} ({@code subjectType} and {@code subjectId} go together).
+     * session?, source?, account?, metadata?, paymentId?, requestNonce?}} ({@code subjectType} and {@code subjectId}
+     * go together).
+     *
+     * <p>Replay protection: the server refuses a synchronous analysis without {@code requestNonce}
+     * ({@code identity.analysis.nonce_required}). Without one the SDK generates a random nonce for the call (32 hex
+     * characters); every attempt of the call sends the same nonce, so a repeat gets the stored result. Give your own
+     * (1-200 characters) to repeat a call yourself; a nonce reused with a different body is refused
+     * ({@code identity.analysis.nonce_reuse}).
      *
      * @param request the analysis request
      * @return {@code {traceId, analysisStatus, riskFlags, reasonCodes, identitySnapshot, …}} ({@code data})
@@ -76,7 +87,8 @@ public final class IdentityClient {
     }
 
     /**
-     * Queues the analysis and returns the {@code traceId} at once; the same body as {@link #analyzeSync(Map)}.
+     * Queues the analysis and returns the {@code traceId} at once; the same body ({@code requestNonce} included) as
+     * {@link #analyzeSync(Map)}.
      *
      * @param request the analysis request
      * @return the answer ({@code data})
@@ -208,6 +220,25 @@ public final class IdentityClient {
         if (body.containsKey("subjectType") != body.containsKey("subjectId")) {
             throw new ConfigurationException("subjectType and subjectId go together.");
         }
+        body.put("requestNonce", requestNonce(body.get("requestNonce")));
         return body;
+    }
+
+    /**
+     * The caller's nonce (checked, never shown in an error) or a new random one. Runs once per call, before the
+     * transport, so a repeated attempt carries the same nonce and the server answers it idempotently.
+     */
+    private static String requestNonce(Object value) {
+        if (value == null) {
+            byte[] bytes = new byte[16];
+            RANDOM.nextBytes(bytes);
+            return HexFormat.of().formatHex(bytes);
+        }
+        if (!(value instanceof String text) || text.isBlank()
+                || text.length() > IdentityRoutes.REQUEST_NONCE_MAX_LENGTH) {
+            throw new ConfigurationException("requestNonce must be a non-blank string of at most "
+                    + IdentityRoutes.REQUEST_NONCE_MAX_LENGTH + " characters.");
+        }
+        return text;
     }
 }

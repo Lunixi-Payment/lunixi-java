@@ -4,7 +4,8 @@ import java.util.List;
 import java.util.regex.Pattern;
 
 /**
- * Value sets of the agent routes ({@code agents()}, {@code agentMandates()}, {@code agentConfirmationKeys()}), the
+ * Value sets of the agent routes ({@code agents()} with the agent sessions, {@code agentMandates()},
+ * {@code agentConfirmationKeys()}), the
  * Node SDK's {@code IDENTITY_AGENT_*} lists and {@code IdentityAgentErrorCode}. Answers may carry values added later:
  * keep values you do not know.
  */
@@ -31,30 +32,55 @@ public final class IdentityAgentValues {
     /** Stored status of a mandate (the {@code status} filter of {@code agentMandates().list}). */
     public static final List<String> MANDATE_STATUSES = List.of("active", "revoked", "exhausted", "expired");
 
-    /** {@code agent.mandate.reason} and {@code mandateConsumption.outcome} (besides {@code allowed}). */
+    /**
+     * {@code agent.mandate.reason} and {@code mandateConsumption.outcome} (besides {@code allowed}).
+     * {@code body_not_bound}: the mandate (or the action) requires that the agent's signature covers the request body
+     * and it does not. {@code agent_operations_suspended}: your emergency stop is on. {@code issuer_inactive}: the
+     * agent publisher of the mandate (or of an ancestor) is inactive for your account. {@code parent_not_active}: an
+     * ancestor of a delegated mandate is no longer active. {@code amount_not_allowed}: a mandate that moves no money
+     * was used with an amount.
+     */
     public static final List<String> MANDATE_REASON_CODES = List.of("subject_mismatch", "revoked", "expired",
             "not_yet_valid", "exhausted", "agent_mismatch", "context_not_allowed", "recipient_not_allowed",
             "currency_mismatch", "per_transaction_limit", "count_limit", "total_limit", "not_found",
             "action_not_allowed", "tool_not_allowed", "audience_mismatch", "amount_missing", "data_scope_not_allowed",
             "instrument_not_allowed", "institution_not_allowed", "action_per_transaction_limit", "action_count_limit",
-            "action_total_limit", "velocity_amount_limit", "velocity_count_limit", "confirmation_required");
+            "action_total_limit", "velocity_amount_limit", "velocity_count_limit", "confirmation_required",
+            "body_not_bound", "agent_operations_suspended", "issuer_inactive", "parent_not_active",
+            "amount_not_allowed");
 
     /**
      * {@code mandateConsumption.skippedReason} and {@code mandateReservation.skippedReason}: why the mandate was not
-     * debited or held.
+     * debited or held. {@code session_not_active} / {@code session_binding_mismatch} come with a
+     * {@code sessionToken}; {@code session_limit} / {@code catalog_version_unsupported} are also the {@code reason} of
+     * a session that was not opened.
      */
     public static final List<String> CONSUMPTION_SKIP_REASONS = List.of("consume_not_requested",
-            "mandate_not_provided", "agent_not_verified", "subject_ref_missing", "replay_unprotected");
+            "mandate_not_provided", "agent_not_verified", "subject_ref_missing", "replay_unprotected",
+            "session_not_active", "session_binding_mismatch", "session_limit", "catalog_version_unsupported",
+            "agent_operations_suspended");
 
     /**
      * {@code outcome} of {@code agents().commitReservation} / {@code releaseReservation}. With
      * {@code confirmation_required} (no confirmation sent) and {@code confirmation_invalid} (the assertion did not
      * verify; the reason is in {@code confirmationReason}) the hold stays open. {@code confirmed} is the outcome of
      * {@code agents().confirmReservation}: the assertion is recorded and the hold stays {@code reserved}.
+     * {@code currency_mismatch}, {@code action_mismatch}, {@code recipient_mismatch} and {@code agent_key_mismatch}:
+     * a binding field sent with the commit differs from the hold; the hold stays open.
+     * {@code agent_operations_suspended}, {@code issuer_inactive} and {@code parent_not_active}: no commit or
+     * confirmation happens and the hold stays open (releasing it still works).
      */
     public static final List<String> RESERVATION_OUTCOMES = List.of("committed", "released", "reservation_expired",
             "reservation_committed", "reservation_released", "amount_mismatch", "arguments_mismatch",
-            "confirmation_required", "confirmation_invalid", "confirmed");
+            "confirmation_required", "confirmation_invalid", "confirmed", "currency_mismatch", "action_mismatch",
+            "recipient_mismatch", "agent_key_mismatch", "agent_operations_suspended", "issuer_inactive",
+            "parent_not_active");
+
+    /**
+     * {@code releaseReason} of a released hold; {@code mandate_revoked}: the mandate (or an ancestor) was revoked.
+     */
+    public static final List<String> RESERVATION_RELEASE_REASONS = List.of("requested", "expired", "subject_erased",
+            "mandate_revoked");
 
     /**
      * {@code reservationStatus} of a reservation (an open reservation past its expiry reads {@code expired}). The
@@ -78,7 +104,88 @@ public final class IdentityAgentValues {
      * mandate's own reason ({@link #MANDATE_REASON_CODES}) is listed too.
      */
     public static final List<String> RECOMMENDATION_REASON_CODES = List.of("agent_proof_failed",
-            "agent_proof_missing", "mandate_not_provided", "mandate_refused", "confirmation_required");
+            "agent_proof_missing", "mandate_not_provided", "mandate_refused", "confirmation_required",
+            "session_not_active", "session_binding_mismatch", "body_not_bound", "agent_operations_suspended");
+
+    /**
+     * Stored status of an agent session (the {@code status} filter of {@code agentMandates().listSessions}). An
+     * active session past its expiry or idle timeout reads {@code expired}.
+     */
+    public static final List<String> SESSION_STATUSES = List.of("active", "ended", "expired");
+
+    /**
+     * {@code session.status} of {@code agents().introspectSession} and of {@code agents().verify} with a
+     * {@code sessionToken}: a stored status or {@code not_found} (an unknown token and another merchant's token get
+     * the same answer).
+     */
+    public static final List<String> SESSION_LOOKUP_STATUSES = List.of("active", "ended", "expired", "not_found");
+
+    /** {@code endReason} of a session. */
+    public static final List<String> SESSION_END_REASONS = List.of("logout", "mandate_revoked", "subject_erased",
+            "expired", "idle_timeout", "ended_by_merchant");
+
+    /** {@code endReason} you can send to {@code agents().endSession} (the others are written by Lunixi). */
+    public static final List<String> SESSION_REQUESTED_END_REASONS = List.of("logout", "ended_by_merchant");
+
+    /**
+     * {@code session.binding}: whether the agent that signed the call opened the session. Present only when the call
+     * carried an agent proof and the session was found.
+     */
+    public static final List<String> SESSION_BINDINGS = List.of("matched", "issuer_mismatch", "key_mismatch",
+            "proof_failed", "proof_missing");
+
+    /**
+     * {@code include} of {@code agents().verify}: {@code trust} (the trust layers named separately) and
+     * {@code agentHistory} (facts about the publisher at your account).
+     */
+    public static final List<String> VERIFY_INCLUDE_VALUES = List.of("trust", "agentHistory");
+
+    /**
+     * {@code trust.publisher} of {@code agents().verify}: {@code verified} means the publisher's signature checked
+     * out, not that the agent is trustworthy.
+     */
+    public static final List<String> TRUST_PUBLISHER_STATES = List.of("verified", "unverified", "failed");
+
+    /** {@code selector} of the answer of {@code agentMandates().revokeAll}. */
+    public static final List<String> REVOKE_ALL_SELECTORS = List.of("subject", "issuer");
+
+    /**
+     * Known {@code details.reason} values of 400 {@link ErrorCode#MANDATE_DELEGATION_REFUSED}
+     * ({@code details.field} names the body field). A failed {@code agentProof} carries the verification reason
+     * instead, so the list is not closed.
+     */
+    public static final List<String> DELEGATION_REFUSAL_REASONS = List.of("not_subset", "exceeds_parent",
+            "looser_than_parent", "currency_mismatch", "before_parent", "after_parent", "differs_from_parent",
+            "not_allowed", "exceeds_max_depth", "same_issuer", "subject_mismatch", "parent_not_active",
+            "agent_operations_suspended", "issuer_inactive", "issuer_not_registered", "issuer_mismatch",
+            "not_supported");
+
+    /** {@code trust.session.status} of {@code agents().verify} ({@code not_presented}: no session token sent). */
+    public static final List<String> TRUST_SESSION_STATUSES = List.of("active", "ended", "expired", "not_found",
+            "not_presented", "not_opened");
+
+    /**
+     * {@code details.reason} of 400 {@link ErrorCode#ENDPOINT_DOMAIN_INVALID_INPUT}; the SDK refuses the same domains
+     * before sending.
+     */
+    public static final List<String> ENDPOINT_DOMAIN_REJECTIONS = List.of("required", "too_long",
+            "scheme_not_allowed", "path_not_allowed", "wildcard_not_allowed", "userinfo_not_allowed",
+            "whitespace_not_allowed", "ip_literal_not_allowed", "invalid_port", "invalid_hostname");
+
+    /** {@code status} of a shared publisher directory entry. */
+    public static final List<String> PUBLISHER_DIRECTORY_STATUSES = List.of("listed", "suspended");
+
+    /** The most mandates one {@code agentMandates().revokeAll} call handles; repeat while {@code hasMore}. */
+    public static final int REVOKE_ALL_BATCH_LIMIT = 500;
+
+    /** The shallowest {@code delegation.maxDepth} (the root mandate is depth 0). */
+    public static final int DELEGATION_MIN_DEPTH = 1;
+
+    /** The deepest delegation chain ({@code delegation.maxDepth} 1-3; the root mandate is depth 0). */
+    public static final int DELEGATION_MAX_DEPTH = 3;
+
+    /** The most agent endpoint domains per account. */
+    public static final int ENDPOINT_DOMAIN_MAX = 50;
 
     /**
      * Why a confirmation did not verify: {@code details.reason} of 400
@@ -109,15 +216,19 @@ public final class IdentityAgentValues {
             "signature_body_digest_missing", "signature_body_digest_malformed",
             "signature_content_digest_algorithm_mismatch", "signature_content_digest_mismatch");
 
-    /** Version of the action catalog below ({@code actionCatalogVersion} of a mandate with actions). */
-    public static final int ACTION_CATALOG_VERSION = 1;
+    /**
+     * Version of the action catalog below ({@code actionCatalogVersion} of a mandate). Version 2 added the
+     * {@code auth} family and the {@code access} nature; a mandate created before version 2 cannot open agent
+     * sessions ({@code catalog_version_unsupported}).
+     */
+    public static final int ACTION_CATALOG_VERSION = 2;
 
     /** Product families of the action catalog: the part of an action code before the dot. */
     public static final List<String> ACTION_FAMILIES = List.of("account", "transfer", "payee", "card", "payment",
-            "wallet", "loan", "investment", "insurance", "open_banking", "commercial", "profile", "support");
+            "wallet", "loan", "investment", "insurance", "open_banking", "commercial", "profile", "support", "auth");
 
     /**
-     * Action codes of catalog version 1 ({@code <family>.<type>}), for {@code action} of {@code agents().verify} and
+     * Action codes of catalog version 2 ({@code <family>.<type>}), for {@code action} of {@code agents().verify} and
      * {@code actions[].code} of a mandate. The list is not closed: a well-formed code outside it and
      * {@code custom:<name>} are accepted too (see {@link #isActionCode(String)}).
      */
@@ -145,11 +256,13 @@ public final class IdentityAgentValues {
             "commercial.supplier_payment", "commercial.payroll_payment",
             "profile.contact_change", "profile.credential_change", "profile.limit_setting_change",
             "profile.notification_change",
-            "support.ticket_create", "support.dispute_create", "support.document_request");
+            "support.ticket_create", "support.dispute_create", "support.document_request",
+            "auth.login", "auth.token_refresh", "auth.logout", "auth.signup", "auth.password_reset",
+            "auth.session_list");
 
     /** {@code actions[].attributes.nature} of an action outside the catalog. */
     public static final List<String> ACTION_NATURES = List.of("money_movement", "commitment", "setting_change",
-            "data_read");
+            "data_read", "access");
 
     /** {@code actions[].attributes.limitForms} of an action outside the catalog. */
     public static final List<String> ACTION_LIMIT_FORMS = List.of("amount", "count", "data_scope", "allow_list");
@@ -210,6 +323,11 @@ public final class IdentityAgentValues {
         public static final String MANDATE_CONFIRMATION_INVALID = "identity.agent_mandate.confirmation_invalid";
         /** 409: the reservation is not open (committed, released or expired); no challenge is issued. */
         public static final String RESERVATION_NOT_OPEN = "identity.agent_mandate.reservation_not_open";
+        /**
+         * 404: the reservation has no transaction receipt (not committed, or committed before receipts existed);
+         * {@code agents().getReservationReceipt}.
+         */
+        public static final String RECEIPT_NOT_FOUND = "identity.agent_mandate.receipt_not_found";
         /** 400: the cursor of {@code agentMandates().list} / {@code listReservations} is invalid. */
         public static final String MANDATE_INVALID_CURSOR = "identity.agent_mandate.invalid_cursor";
         /** 400: the {@code status} filter of {@code agentMandates().list} / {@code listReservations} is invalid. */
@@ -235,6 +353,49 @@ public final class IdentityAgentValues {
         public static final String VERIFICATION_INVALID_CURSOR = "identity.agent_verification.invalid_cursor";
         /** 404: the verification does not exist or belongs to another merchant. */
         public static final String VERIFICATION_NOT_FOUND = "identity.agent_verification.not_found";
+        /** 400: the agent session request is invalid. */
+        public static final String SESSION_INVALID_INPUT = "identity.agent_session.invalid_input";
+        /** 400: the agent session request body could not be read. */
+        public static final String SESSION_INVALID_PAYLOAD = "identity.agent_session.invalid_payload";
+        /** 400: the session token is malformed (the token is never echoed). */
+        public static final String SESSION_INVALID_TOKEN = "identity.agent_session.invalid_token";
+        /** 404: the agent session does not exist or belongs to another merchant. */
+        public static final String SESSION_NOT_FOUND = "identity.agent_session.not_found";
+        /** 503: agent sessions are temporarily unavailable; retry. */
+        public static final String SESSION_UNAVAILABLE = "identity.agent_session.unavailable";
+        /** 400: the cursor of {@code agentMandates().listSessions} is invalid. */
+        public static final String SESSION_INVALID_CURSOR = "identity.agent_session.invalid_cursor";
+        /** 400: the {@code status} filter of {@code agentMandates().listSessions} is invalid. */
+        public static final String SESSION_INVALID_STATUS_FILTER = "identity.agent_session.invalid_status_filter";
+        /** 400: the delegated mandate breaks a delegation rule ({@code details.field}, {@code details.reason}). */
+        public static final String MANDATE_DELEGATION_REFUSED = "identity.agent_mandate.delegation_refused";
+        /** 400: the emergency stop request is invalid ({@code reason} is required when turning it on). */
+        public static final String POLICY_INVALID_INPUT = "identity.agent_policy.invalid_input";
+        /** 400: the issuer or key id of {@code agents().getIssuerHistory} is invalid. */
+        public static final String HISTORY_INVALID_INPUT = "identity.agent_history.invalid_input";
+        /** 404: the agent publisher is not registered for your account. */
+        public static final String HISTORY_ISSUER_NOT_FOUND = "identity.agent_history.issuer_not_found";
+        /** 400: a publisher registry request (issuer id, directory id) is invalid. */
+        public static final String REGISTRY_INVALID_INPUT = "identity.agent_registry.invalid_input";
+        /** 400: the agent endpoint domain is invalid ({@code details.reason}). */
+        public static final String ENDPOINT_DOMAIN_INVALID_INPUT = "identity.agent_endpoint_domain.invalid_input";
+        /** 409: the account already has the most agent endpoint domains (50). */
+        public static final String ENDPOINT_DOMAIN_LIMIT_REACHED = "identity.agent_endpoint_domain.limit_reached";
+        /** 404: the agent endpoint domain does not exist or belongs to another merchant. */
+        public static final String ENDPOINT_DOMAIN_NOT_FOUND = "identity.agent_endpoint_domain.not_found";
+        /** 400: the publisher directory id is invalid. */
+        public static final String PUBLISHER_DIRECTORY_INVALID_INPUT =
+                "identity.agent_publisher_directory.invalid_input";
+        /** 404: the publisher directory entry does not exist. */
+        public static final String PUBLISHER_DIRECTORY_NOT_FOUND = "identity.agent_publisher_directory.not_found";
+        /** 404: the publisher directory entry is not enabled for your account. */
+        public static final String PUBLISHER_DIRECTORY_NOT_ENABLED = "identity.agent_publisher_directory.not_enabled";
+        /** 409: the publisher directory entry is suspended. */
+        public static final String PUBLISHER_DIRECTORY_ENTRY_SUSPENDED =
+                "identity.agent_publisher_directory.entry_suspended";
+        /** 409: the same publisher is registered by hand for your account. */
+        public static final String PUBLISHER_DIRECTORY_ISSUER_CONFLICT =
+                "identity.agent_publisher_directory.issuer_conflict";
 
         /** Every code, in the Node SDK's order. */
         public static final List<String> ALL = List.of(VERIFY_INVALID_INPUT, VERIFY_PROOF_TYPE_UNSUPPORTED,
@@ -243,10 +404,15 @@ public final class IdentityAgentValues {
                 VERIFY_MERCHANT_DOMAINS_UNAVAILABLE, VERIFY_RESERVATION_UNCERTAIN, VERIFY_POLICY_UNAVAILABLE,
                 MANDATE_INVALID_INPUT, MANDATE_NOT_FOUND, MANDATE_IDEMPOTENCY_CONFLICT, MANDATE_CONFIRMATION_INVALID,
                 MANDATE_INVALID_CURSOR, MANDATE_INVALID_STATUS_FILTER, RESERVATION_NOT_FOUND, RESERVATION_NOT_OPEN,
-                CONFIRMATION_KEY_INVALID_INPUT, CONFIRMATION_KEY_ALREADY_REGISTERED,
+                RECEIPT_NOT_FOUND, CONFIRMATION_KEY_INVALID_INPUT, CONFIRMATION_KEY_ALREADY_REGISTERED,
                 CONFIRMATION_KEY_RP_ID_NOT_REGISTERED, CONFIRMATION_KEY_NOT_FOUND, CONFIRMATION_KEY_INVALID_CURSOR,
                 CONFIRMATION_KEY_INVALID_STATUS_FILTER, VERIFICATION_INVALID_FILTER, VERIFICATION_INVALID_CURSOR,
-                VERIFICATION_NOT_FOUND);
+                VERIFICATION_NOT_FOUND, SESSION_INVALID_INPUT, SESSION_INVALID_PAYLOAD, SESSION_INVALID_TOKEN,
+                SESSION_NOT_FOUND, SESSION_UNAVAILABLE, SESSION_INVALID_CURSOR, SESSION_INVALID_STATUS_FILTER,
+                MANDATE_DELEGATION_REFUSED, POLICY_INVALID_INPUT, HISTORY_INVALID_INPUT, HISTORY_ISSUER_NOT_FOUND,
+                REGISTRY_INVALID_INPUT, ENDPOINT_DOMAIN_INVALID_INPUT, ENDPOINT_DOMAIN_LIMIT_REACHED, ENDPOINT_DOMAIN_NOT_FOUND,
+                PUBLISHER_DIRECTORY_INVALID_INPUT, PUBLISHER_DIRECTORY_NOT_FOUND, PUBLISHER_DIRECTORY_NOT_ENABLED,
+                PUBLISHER_DIRECTORY_ENTRY_SUSPENDED, PUBLISHER_DIRECTORY_ISSUER_CONFLICT);
 
         private ErrorCode() {
         }

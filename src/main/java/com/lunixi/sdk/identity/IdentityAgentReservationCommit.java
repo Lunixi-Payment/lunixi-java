@@ -16,7 +16,9 @@ package com.lunixi.sdk.identity;
  * <p>{@code amount} and {@code argumentsDigest} must be the ones the hold was made with (leave the amount out for an
  * action that moves no money). When the hold needs the user's confirmation, a commit without {@code confirmation}
  * answers {@code outcome} {@code confirmation_required} and the hold stays open; an assertion that does not verify
- * answers {@code confirmation_invalid} with {@code confirmationReason}. {@link #toString()} prints no values.
+ * answers {@code confirmation_invalid} with {@code confirmationReason}. {@code currency}, {@code action},
+ * {@code recipientRef} and {@code agentKeyId} are compared with the hold only when given. {@link #toString()} prints
+ * no values.
  */
 public final class IdentityAgentReservationCommit {
 
@@ -24,6 +26,10 @@ public final class IdentityAgentReservationCommit {
     String amount;
     String argumentsDigest;
     IdentityAgentConfirmation confirmation;
+    String currency;
+    String action;
+    String recipientRef;
+    String agentKeyId;
 
     private IdentityAgentReservationCommit(String idempotencyKey) {
         this.idempotencyKey = idempotencyKey;
@@ -63,6 +69,48 @@ public final class IdentityAgentReservationCommit {
      */
     public IdentityAgentReservationCommit confirmation(IdentityAgentConfirmation confirmation) {
         this.confirmation = confirmation;
+        return this;
+    }
+
+    /**
+     * @param currency when given, must equal the hold's currency (ISO 4217, {@code TRY}); otherwise the answer is
+     *                 {@code currency_mismatch} and the hold stays open
+     * @return this request
+     */
+    public IdentityAgentReservationCommit currency(String currency) {
+        this.currency = currency;
+        return this;
+    }
+
+    /**
+     * @param action when given, must equal the hold's action ({@code transfer.fast} or {@code custom:<name>});
+     *               otherwise {@code action_mismatch}
+     * @return this request
+     */
+    public IdentityAgentReservationCommit action(String action) {
+        this.action = action;
+        return this;
+    }
+
+    /**
+     * @param recipientRef when given, your recipient reference (1-256 characters, no surrounding spaces): hashed by
+     *                     the server and compared with the hold's recipient, never stored; otherwise
+     *                     {@code recipient_mismatch}
+     * @return this request
+     */
+    public IdentityAgentReservationCommit recipientRef(String recipientRef) {
+        this.recipientRef = recipientRef;
+        return this;
+    }
+
+    /**
+     * @param agentKeyId when given, the {@code keyid} of the agent call that runs the tool (1-128 printable ASCII
+     *                   characters, no spaces): it must be the key that signed the hold; otherwise
+     *                   {@code agent_key_mismatch}
+     * @return this request
+     */
+    public IdentityAgentReservationCommit agentKeyId(String agentKeyId) {
+        this.agentKeyId = agentKeyId;
         return this;
     }
 

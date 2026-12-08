@@ -122,8 +122,8 @@ class IdentityAgentConfirmationTest {
             assertEquals(row.getValue()[1], route.path(), row.getKey());
         }
         assertTrue(IdentityRoutes.AGENT_MANDATE_CREATE_FIELDS.contains("confirmation"));
-        assertEquals(List.of("amount", "argumentsDigest", "idempotencyKey", "confirmation"),
-                IdentityRoutes.AGENT_RESERVATION_COMMIT_FIELDS);
+        assertEquals(List.of("amount", "argumentsDigest", "idempotencyKey", "confirmation", "currency", "action",
+                "recipientRef", "agentKeyId"), IdentityRoutes.AGENT_RESERVATION_COMMIT_FIELDS);
         assertFalse(IdentityRoutes.route("createAgentMandateConfirmationChallenge").optional().contains("confirmation"));
         assertEquals(List.of("allow", "deny", "require_confirmation"), IdentityAgentValues.RECOMMENDATION_DECISIONS);
         assertEquals(List.of("strict", "balanced", "observe"), IdentityAgentValues.POLICY_PRESETS);
@@ -131,12 +131,12 @@ class IdentityAgentConfirmationTest {
         assertEquals(List.of("active", "revoked"), IdentityAgentValues.CONFIRMATION_KEY_STATUSES);
         assertEquals(List.of("sha-256", "sha-512"), IdentityAgentValues.CONTENT_DIGEST_ALGORITHMS);
         assertEquals(17, IdentityAgentValues.CONFIRMATION_REASON_CODES.size());
-        assertEquals(5, IdentityAgentValues.RECOMMENDATION_REASON_CODES.size());
+        assertEquals(9, IdentityAgentValues.RECOMMENDATION_REASON_CODES.size());
         assertEquals(7, IdentityAgentValues.CONTENT_DIGEST_REASON_CODES.size());
         assertTrue(IdentityAgentValues.RESERVATION_OUTCOMES.containsAll(
                 List.of("confirmation_required", "confirmation_invalid")));
         assertTrue(IdentityAgentValues.MANDATE_REASON_CODES.contains("confirmation_required"));
-        assertEquals(28, IdentityAgentValues.ErrorCode.ALL.size());
+        assertEquals(49, IdentityAgentValues.ErrorCode.ALL.size());
     }
 
     @Test
@@ -503,7 +503,7 @@ class IdentityAgentConfirmationTest {
         assertEquals(names.indexOf("commitAgentReservation") + 1, names.indexOf("confirmAgentReservation"));
         assertEquals(names.indexOf("confirmAgentReservation") + 1, names.indexOf("releaseAgentReservation"));
         List<String> outcomes = IdentityAgentValues.RESERVATION_OUTCOMES;
-        assertEquals("confirmed", outcomes.get(outcomes.size() - 1));
+        assertEquals("confirmed", outcomes.get(9));
 
         String confirmed = STEP.replace("\"outcome\":\"committed\",\"applied\":true",
                 "\"outcome\":\"confirmed\",\"applied\":true").replace("\"reservationStatus\":\"committed\"",

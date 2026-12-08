@@ -2,6 +2,7 @@ package com.lunixi.sdk.identity;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -49,7 +50,7 @@ class IdentityClientTest {
 
     @Test
     void routesAreBearerOnly() {
-        assertEquals(25, IdentityRoutes.ROUTES.size());
+        assertEquals(44, IdentityRoutes.ROUTES.size());
         IdentityRoutes.ROUTES.forEach((name, route) -> {
             assertFalse(route.stepUp(), name);
             assertFalse(route.idempotencyKey(), name);
@@ -79,6 +80,31 @@ class IdentityClientTest {
         assertThrows(ConfigurationException.class, () -> identity.analyzeSync(map("verdict", "allow")));
         assertThrows(ConfigurationException.class, () -> identity.analyzeSync(map("device", "fp_1")));
         assertEquals(2, transport.apiCalls().size());
+    }
+
+    @Test
+    void analyzeSendsAGeneratedRequestNonceOrTheCallersOwn() {
+        for (int i = 0; i < 3; i++) {
+            transport.enqueue(200, "{\"success\":true,\"data\":{\"traceId\":\"tr_1\"}}");
+        }
+        Map<String, Object> request = map("paymentId", "pay_1");
+        identity.analyzeSync(request);
+        identity.analyze(request);
+        identity.analyzeSync(map("paymentId", "pay_1", "requestNonce", "nonce-fixture-1"));
+        String first = (String) Json.parseObject(transport.apiCalls().get(0).body).get("requestNonce");
+        String second = (String) Json.parseObject(transport.apiCalls().get(1).body).get("requestNonce");
+        assertTrue(first.matches("[0-9a-f]{32}"), first);
+        assertTrue(second.matches("[0-9a-f]{32}"), second);
+        assertNotEquals(first, second);
+        assertFalse(request.containsKey("requestNonce"));
+        assertEquals("nonce-fixture-1", Json.parseObject(transport.apiCalls().get(2).body).get("requestNonce"));
+
+        for (Object nonce : List.of("", "   ", "n".repeat(201), 42)) {
+            ConfigurationException refused = assertThrows(ConfigurationException.class,
+                    () -> identity.analyzeSync(map("requestNonce", nonce)));
+            assertTrue(refused.getMessage().contains("requestNonce must be"), refused.getMessage());
+        }
+        assertEquals(3, transport.apiCalls().size());
     }
 
     @Test

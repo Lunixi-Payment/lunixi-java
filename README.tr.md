@@ -265,6 +265,102 @@ Her çağrı göndermeden önce `SubscriptionRoutes` ile denetlenir: bilinmeyen 
 
 `client.identity()` cihaz ve hesap ilişkilendirme sinyallerini okur (`/api/v1/identity/live-sessions`, yalnız erişim token'ı): `analyzeSync`, `analyze`, `accountLinks`, `getSession`, `relatedSessions`, `timeline`, `topSources` ve `listSessions`. Karar değil; risk işaretleri, gerekçe kodları ve kimlik anlık görüntüsü döndürür. `IdentityClient.isDeviceShared(accountLinks[, threshold])` ve `linkReasons(accountLinks)` bir `accountLinks` yanıtını okur.
 
+### Agent yetki belgesi: bütünlük şartı, onay metni, işlem bağı ve makbuz
+
+**Bütünlük şartı.** Yetki belgesi isteğinde `.integrity(true)` verirseniz, imzası istek gövdesini kapsamayan bir agent çağrısında belgeden düşüm ya da ayırma yapılmaz; neden `body_not_bound` olur. Bunun için agent'ın `Content-Digest` başlığını `contentDigest`, aldığınız gövdenin özetini `bodyDigest` olarak iletin. `IdentityAgentMandateAction.requireBodyBound(boolean)` bu şartı tek bir işlem türü için geçersiz kılar. Belge yanıtı, verildiyse `integrity` ve `actions[].requireBodyBound` alanlarını gösterir.
+
+**Kullanıcı onayı ve onay metni.** Ayrılmış bir tutar için meydan okumayı alın, doğrulayın, onay metnini kullanıcıya gösterin ve ancak kullanıcı kabul ettikten sonra passkey penceresini açın:
+
+```java
+IdentityAgentsClient agents = client.identity().agents();
+Map<String, Object> challenge = agents.createReservationConfirmationChallenge(reservationId,
+        "TR** **** **** **** **** **26");   // sizin maskelediğiniz alıcı: en çok 6 rakam, saklanmaz
+if (!IdentityAgentsClient.verifyConfirmationChallenge(challenge)) {
+    agents.releaseReservation(reservationId, "order-42-release-1");   // bağlama bağlı değil: pencereyi açmayın
+    return;
+}
+Map<String, Object> context = (Map<String, Object>) challenge.get("context");
+if (!reservationId.equals(context.get("reservationId")) || !"12500".equals(context.get("amount"))) {
+    agents.releaseReservation(reservationId, "order-42-release-1");   // çalıştıracağınız işlem bu değil
+    return;
+}
+// Sayfanız önce challenge.statement alanını döndüğü gibi gösterir (action, amount, currency, recipient,
+// agentPublisher). Kullanıcı kabul ederse navigator.credentials.get({ publicKey: { challenge: <challenge.challenge,
+// base64url çözülmüş>, rpId: "shop.example.com", allowCredentials: [...] } }) çağrılır ve sonuç sunucunuza gönderilir.
+Map<String, Object> confirmed = agents.confirmReservation(reservationId, "order-42-confirm-1",
+        IdentityAgentConfirmation.webauthn((String) challenge.get("challengeId"),
+                credentialId, clientDataJSON, authenticatorData, signature));
+// Aracınız çalıştıktan sonra: bağ alanları isteğe bağlıdır, her biri yalnız verildiyse ayırmayla kıyaslanır.
+agents.commitReservation(reservationId,
+        IdentityAgentReservationCommit.create("order-42-commit-1").amount("12500").argumentsDigest(digest)
+                .currency("TRY").action("transfer.fast").recipientRef("payee-001")
+                .agentKeyId("agent-key-2026-01"));
+Map<String, Object> receipt = agents.getReservationReceipt(reservationId);   // kesinleşmede saklanan makbuz
+```
+
+- Meydan okuma işlemden türetilir: `challenge` = base64url(SHA-256(`serverNonce` baytları ‖ `contextDigest` baytları)), `contextDigest` = `context` alanının kanonik JSON'unun SHA-256 özeti (belge, ayırma, işlem türü, tutar, para birimi, varsa alıcı özeti, argüman özeti, agent yayıncısı, agent anahtarı, bitiş). `IdentityAgentsClient.verifyConfirmationChallenge(answer)` ikisini yeniden hesaplar ve sabit zamanlı karşılaştırır; `typ` değeri `agent_confirmation_context` olmayan, `v` değeri 1 olmayan ya da metin veya null dışında üye taşıyan bağlam doğrulanmaz, `contextDigest` verilmeyebilir. Bağlamın sizin işleminiz olup olmadığını denetlemez: `context` alanını kendi kaydınızla karşılaştırın. `IdentityAgentsClient.confirmationContextDigest(context)` ve `IdentityAgentsClient.deriveConfirmationChallenge(serverNonce, contextDigest)` iki değeri ayrı ayrı hesaplar.
+- `recipientDisplay` verdiğiniz gibi gönderilir (sunucu kırpar). 128 karakterden uzun, boş, kontrol karakteri ya da 6'dan fazla rakam içeren değer gönderilmeden `ConfigurationException` fırlatır; hata mesajı değeri içermez.
+- İşlem bağı: `currency`, `action`, `recipientRef` (sunucuda özetlenir, saklanmaz) ve `agentKeyId` (aracı çalıştıran agent çağrısının `keyid` değeri) yalnız verildiyse denetlenir. Uyuşmazlıkta yanıt `applied: false` ile `currency_mismatch`, `action_mismatch`, `recipient_mismatch` ya da `agent_key_mismatch` sonucunu taşır; ayırma açık kalır.
+- Makbuz: `agents().getReservationReceipt(reservationId)` kesinleşmede saklanan makbuzu döndürür: `receipt` (agent doğrulaması: `verificationId`, `bodyBound`, imza özeti; ayırma; kullanıcı onayı: kimlik bilgisi özeti, meydan okuma, bağlam ve metin özetleri; kesinleşme zamanı), `receiptDigest` (kanonik JSON'unun SHA-256 özeti), `signingAlg`, `verifiable`; `receiptJws` ve `signingKid` yalnız `verifiable` true iken (asimetrik imza). Müşteri verisi silindikten sonra `receipt` null olur ve `subjectErasedAt` dolar. Makbuzu olmayan (kesinleşmemiş) ayırma, durum 404 ve `identity.agent_mandate.receipt_not_found` koduyla `LunixiApiException` fırlatır.
+
+### Agent denetimleri: acil durdurma, toplu iptal, yetki devri, geçmiş, uç alan adları ve yayıncı dizini
+
+**Acil durdurma.** Hesabınızdaki bütün agent işlemlerini tek seferde askıya alır. Açıkken hiçbir agent düşümü, ayırması, onayı, kesinleştirmesi, oturum açılışı ya da yenilemesi yapılmaz; neden `agent_operations_suspended` olur. `verify` agent'ın kim olduğuna dair kanıtı üretmeye devam eder; bir agent politikası seçtiyseniz öneri `agent_operations_suspended` ile `deny` olur. Oturum sonlandırma, belge iptali ve ayırma bırakma çalışmaya devam eder.
+
+```java
+IdentityAgentsClient agents = client.identity().agents();
+agents.setEmergencyStop(true, "suspected agent abuse");   // açarken boş olmayan bir neden zorunludur (en çok 256 karakter)
+Map<String, Object> stop = agents.getEmergencyStop();     // suspended, changedBy, changedAt, reason, history
+agents.setEmergencyStop(false, null);                     // kaldırır
+```
+
+Kapatırken boş bir neden gönderilmez. Aynı durumu yeniden göndermek bir şey değiştirmez (`changed: false`). Durdurmanın yazdığı politika geçmişi satırları `change: "emergency_stop"` taşır.
+
+**Toplu iptal.** Bir müşterinin (`subjectRef`) ya da bir agent yayıncısının (`issuerId`) bütün belgelerini iptal eder; ikisinden tam olarak birini verin, aksi hâlde istek gönderilmeden `ConfigurationException` fırlatılır. Her belge tek iptalle aynı yoldan iptal edilir: açık ayırmaları bırakılır (`releaseReason` `mandate_revoked`), oturumları sonlanır ve alt belgeleri de iptal edilir. Çağrı başına en çok 500 belge işlenir; `hasMore` true olduğu sürece aynı isteği tekrarlayın:
+
+```java
+IdentityAgentMandateRevokeAllRequest request = IdentityAgentMandateRevokeAllRequest.create()
+        .subjectRef("customer-42").reason("customer_request");
+Map<String, Object> result;
+do {
+    result = client.identity().agentMandates().revokeAll(request);
+} while (Boolean.TRUE.equals(result.get("hasMore")));
+```
+
+**Yetki devri zinciri.** `.delegation(2)` ile oluşturulan belgenin agent'ı, başka bir yayıncının agent'ına daha dar bir alt belge açtırabilir. Alt belgeyi devreden agent adına siz oluşturursunuz ve o agent'ın imzasını iletirsiniz:
+
+```java
+Map<String, Object> child = client.identity().agentMandates().createDelegation(parentMandateId,
+        IdentityAgentMandateDelegationRequest.create(
+                        IdentityAgentMandateRequest.create("customer-42", "partner-agent.example")
+                                .limits("10000", "50000", "TRY")
+                                .validUntil(Instant.now().plus(Duration.ofDays(7))),
+                        "delegation-42-0001")
+                .httpSignature(delegatingAgentSignature));
+```
+
+- Alt belge üst belgenin içinde kalmalıdır: aynı müşteri ve para birimi, kapsamın alt kümesi, her sınır en çok üst belgeninki kadar, geçerlilik üst belgenin içinde, derinlik en çok `delegation.maxDepth` (1-3; kök belge 0). Vermediğiniz kısıtlar (adet, listeler, araçlar, işlem türleri, pencereler, onay eşiği, gövde kuralı) sunucu tarafından üst belgeden kalıtılır; para sınırları ise oluşturmadaki kurala uyar (yalnız katalog işlem türleriyle verilmeyebilir). Alt belgenin her kullanımı bütün ataların sınırlarından da düşer; zincirin herhangi bir yerindeki ret `refusedByMandateId` taşır (yeni nedenler `parent_not_active`, `issuer_inactive`).
+- Ret, durum 400 ve `IdentityAgentValues.ErrorCode.MANDATE_DELEGATION_REFUSED` koduyla `LunixiApiException` fırlatır; `details.field` ve `details.reason` (`IdentityAgentValues.DELEGATION_REFUSAL_REASONS`) nedeni söyler. Alt belge passkey onayı almaz.
+- `getChain(mandateId)` ataları (kökten başlayarak) ve doğrudan alt belgeleri döndürür (yalnız kimlik, derinlik, durum, yayıncı). `list(IdentityAgentMandateFilter.create().parentMandateId(id))` doğrudan alt belgeleri sayfalar. Alt belgeyle kesinleşen ayırmanın makbuzu `chain`, atanın ayırma listesindeki yansıma satırı `delegatedFromMandateId` taşır.
+
+**Para taşımayan belge.** Belgedeki her işlem türü tutar taşımıyorsa (veri okuma, erişim, ayar) sınırlar verilmeyebilir: `.actions(List.of(IdentityAgentMandateAction.create("account.balance_read")))` verip `.limits(...)` çağırmayın. Para sınırlarını vermemek için `actions` yalnız katalog kodlarından oluşmalıdır (`IdentityAgentValues.ACTIONS`; `custom:` ya da bilinmeyen kod olmaz); bu durumda `confirmationAbove` ve `velocity[].maxAmount` gönderilmeden reddedilir. Hangi katalog türünün tutar taşımadığına sunucu karar verir. Böyle bir belge tutar taşıyan her kullanımı `amount_not_allowed` ile reddeder ve yanıtında `limits.perTransactionMax`, `totalMax` ve `currency` `null` olur: bu alanları null olabilecek şekilde okuyun.
+
+**Güven katmanları ve agent geçmişi.** "Doğrulandı", "güvenilir" demek değildir: doğrulanmış yayıncı imzası agent'ın kim olduğunu söyler, iyi davrandığını söylemez. `verify` isteğine `.include(List.of("trust", "agentHistory"))` eklerseniz (her değer en çok bir kez) yanıt katmanları ayrı ayrı adlandırır (`trust`: `publisher` — `verified`, `unverified` ya da `failed` —, `session`, `bodyBound`, `userConfirmed`, `history`) ve hesabınızın yayıncı hakkındaki olgularını ekler (`agentHistory`). Geçmiş bir puan değil, olgudur: ilk ve son görülme, son 24 saat ve 30 gün için doğrulama ve başarısız kanıt sayıları (bu çağrı hariç); müşteri verisi içermez ve öneriyi değiştirmez. 30 günde 10.000'den fazla doğrulama varsa `windowCapped` true olur ve 30 günlük sayılar alt sınırdır. `agents().getIssuerHistory("agent.example", "agent-key-2026-01")` hesabınızda kayıtlı bir yayıncının bütün olgularını döndürür (nedene göre belge retleri, geçersiz onaylar, nedene göre biten oturumlar da); yayıncı kimliği yolda yüzde kodlamasıyla gönderilir. Kayıtlı olmayan yayıncı durum 404 ve `HISTORY_ISSUER_NOT_FOUND` koduyla döner.
+
+**Agent uç alan adları ve yayıncı dizini.** MCP ya da API sunucunuz, kimlik yayınlanabilir anahtarlarınızın kökenleri dışında bir ana makinede yanıt veriyorsa onu agent uç alan adı olarak kaydedin; agent imzasının `@authority` değeri o ana makine olabilir. Passkey kökenleri etkilenmez.
+
+```java
+agents.addEndpointDomain("mcp.shop.example");             // isteğe bağlı port: api.shop.example:8443
+Map<String, Object> domains = agents.listEndpointDomains();  // items, maxItems
+agents.removeEndpointDomain(domainId);
+Map<String, Object> directory = agents.listPublisherDirectory();
+agents.enablePublisherDirectoryEntry("example-agent");    // elle kayıt yerine Lunixi dizininden etkinleştirir
+agents.disablePublisherDirectoryEntry("example-agent");
+```
+
+- Alan adında şema, yol, joker, kullanıcı bilgisi, boşluk ya da IP adresi bulunamaz; en az iki etiket gerekir. Sunucunun reddedeceği alan adı gönderilmeden `ConfigurationException` fırlatır (nedenler: `IdentityAgentValues.ENDPOINT_DOMAIN_REJECTIONS`). Kayıtlı alan adını yeniden eklemek `added: false` döndürür. Hesap başına en çok 50 alan adı; fazlası 409 `ENDPOINT_DOMAIN_LIMIT_REACHED` döner.
+- Dizin girişini etkinleştirmek tekrarlanabilir (`changed: false`). Askıya alınmış giriş 409 `PUBLISHER_DIRECTORY_ENTRY_SUSPENDED`, elle kaydettiğiniz yayıncı 409 `PUBLISHER_DIRECTORY_ISSUER_CONFLICT`, bilinmeyen giriş 404 döner. Lunixi bir girişi askıya alırsa yayıncı, onu etkinleştiren her hesapta pasif olur (doğrulanmaz; belge düşümleri `issuer_inactive` ile durur).
+
 ## Pazaryeri
 
 `client.marketplace()` bir ödemeyi alt bayiler arasında böler ve alt bayileri yönetir. Bölünmüş tahsilatlar (`createCheckoutIntent`, `chargeMarketplaceCard2d`, `chargeMarketplaceCard3d` ve ham `chargeMarketplaceCard`) imzalı olarak ve isteğe bağlı `Idempotency-Key` ile `/api/v1/payments/marketplace/*` rotalarına gider. Her alt bayi için bir parça, `{subDealerId, amountMinor, scenario?}`, ve `multiSellerPolicy` (varsayılan `ALL_OR_NOTHING`) verin; parçaların toplamı `amount` değerine eşit olmalıdır. Kart tahsilatı `amount`, `currency`, `orderId`, `card` ve sipariş bilgilerini (`buyer`, `billingAddress`, en az bir sepet kalemi; `PHYSICAL` kalemde `shippingAddress`) ister; checkout intent de sipariş bilgilerini ister, orada `buyer.ip` gönderilmeyebilir. Kart verisi verildiği gibi gönderilir ve hiçbir hata mesajına konmaz. Token veya form içermeyen checkout yanıtı `LunixiApiException` fırlatır.
