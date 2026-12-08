@@ -81,3 +81,15 @@ targetRules = ["generic-api-key"]
 paths = ['''(?:^|/)src/test/java/com/lunixi/sdk/payment/(?:PaymentCardsAndMarketplaceTest|PaymentMethodsTest)\.java$''']
 regexTarget = "secret"
 regexes = ['''\Apersisted\-operation\-key\-1\z''']
+
+[[rules]]
+id = "generic-api-key"
+
+[[rules.allowlists]]
+description = "Exact reviewed synthetic access token in the fraud named-list client test only"
+condition = "AND"
+regexTarget = "secret"
+paths = ["(^|[/\\\\])src[/\\\\]test[/\\\\]java[/\\\\]com[/\\\\]lunixi[/\\\\]sdk[/\\\\]fraud[/\\\\]FraudNamedListsClientTest\\.java\\z"]
+regexes = [
+  "\\Aat_test_0123456789\\z",
+]

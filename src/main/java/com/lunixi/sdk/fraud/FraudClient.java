@@ -31,6 +31,9 @@ import com.lunixi.sdk.internal.RequestOptions;
  * ukClaims().open(…, actorId)  POST /api/v1/fraud/uk-claims
  * </pre>
  *
+ * <p>and {@link #namedLists()} manages named lists ({@code @list:<slug>} in rule values) under
+ * {@code /api/v1/fraud/named-lists}.
+ *
  * <h2>What this surface is, and is not</h2>
  * These are the calls the platform documents for machine callers. The console's
  * own routes — rule editing, flow administration, case queues, analytics — are
@@ -60,12 +63,14 @@ public final class FraudClient {
     private final FraudEventsClient events;
     private final FraudDecisionsClient decisions;
     private final FraudUkClaimsClient ukClaims;
+    private final FraudNamedListsClient namedLists;
 
     public FraudClient(ApiClient api) {
         this.api = api;
         this.events = new FraudEventsClient(api, BASE_PATH);
         this.decisions = new FraudDecisionsClient(api, BASE_PATH);
         this.ukClaims = new FraudUkClaimsClient(api, BASE_PATH);
+        this.namedLists = new FraudNamedListsClient(api, BASE_PATH);
     }
 
     /**
@@ -101,5 +106,10 @@ public final class FraudClient {
     /** @return the UK APP reimbursement claim client */
     public FraudUkClaimsClient ukClaims() {
         return ukClaims;
+    }
+
+    /** @return the named list client */
+    public FraudNamedListsClient namedLists() {
+        return namedLists;
     }
 }

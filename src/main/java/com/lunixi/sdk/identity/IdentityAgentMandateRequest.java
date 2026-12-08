@@ -1,0 +1,123 @@
+package com.lunixi.sdk.identity;
+
+import java.time.Instant;
+import java.util.List;
+
+/**
+ * The request of {@link IdentityAgentMandatesClient#create(IdentityAgentMandateRequest)}
+ * ({@code POST /api/v1/identity/agent-mandates}).
+ *
+ * <pre>
+ * IdentityAgentMandateRequest.create("customer-42", "agent.example")
+ *         .actorId("assistant-01")
+ *         .limits("50000", "200000", "TRY")
+ *         .validUntil(Instant.now().plus(Duration.ofDays(30)));
+ * </pre>
+ *
+ * <p>The subject is always your own customer id ({@code subject.type} {@code account}); it is stored only as a keyed
+ * hash. {@link #toString()} prints no values.
+ */
+public final class IdentityAgentMandateRequest {
+
+    final String subjectId;
+    final String issuerId;
+    String actorId;
+    String perTransactionMax;
+    String totalMax;
+    String currency;
+    Integer maxCount;
+    List<String> productContexts;
+    List<String> recipientRefs;
+    boolean scope;
+    Instant validFrom;
+    Instant validUntil;
+
+    private IdentityAgentMandateRequest(String subjectId, String issuerId) {
+        this.subjectId = subjectId;
+        this.issuerId = issuerId;
+    }
+
+    /**
+     * @param subjectId your customer id ({@code subject.id}, 1-256 characters, no surrounding spaces)
+     * @param issuerId  the agent issuer id ({@code agent.issuerId}, 1-128 of {@code A-Z a-z 0-9 . _ : / @ -})
+     * @return a request without limits
+     */
+    public static IdentityAgentMandateRequest create(String subjectId, String issuerId) {
+        return new IdentityAgentMandateRequest(subjectId, issuerId);
+    }
+
+    /**
+     * @param actorId the agent actor id ({@code agent.actorId}, same format as the issuer id)
+     * @return this request
+     */
+    public IdentityAgentMandateRequest actorId(String actorId) {
+        this.actorId = actorId;
+        return this;
+    }
+
+    /**
+     * @param perTransactionMax the most one payment may use: a positive canonical minor-unit string
+     * @param totalMax          the most all payments may use together; {@code perTransactionMax} cannot exceed it
+     * @param currency          an ISO 4217 code ({@code TRY})
+     * @return this request
+     */
+    public IdentityAgentMandateRequest limits(String perTransactionMax, String totalMax, String currency) {
+        this.perTransactionMax = perTransactionMax;
+        this.totalMax = totalMax;
+        this.currency = currency;
+        return this;
+    }
+
+    /**
+     * @param maxCount the most uses, 1-1,000,000
+     * @return this request
+     */
+    public IdentityAgentMandateRequest maxCount(int maxCount) {
+        this.maxCount = maxCount;
+        return this;
+    }
+
+    /**
+     * @param productContexts allowed product contexts ({@link IdentityAgentValues#PRODUCT_CONTEXTS})
+     * @return this request
+     */
+    public IdentityAgentMandateRequest productContexts(List<String> productContexts) {
+        this.productContexts = productContexts;
+        this.scope = true;
+        return this;
+    }
+
+    /**
+     * @param recipientRefs allowed recipient references (at most 50), stored only as keyed hashes
+     * @return this request
+     */
+    public IdentityAgentMandateRequest recipientRefs(List<String> recipientRefs) {
+        this.recipientRefs = recipientRefs;
+        this.scope = true;
+        return this;
+    }
+
+    /**
+     * @param validFrom start of validity; the server's default is now
+     * @return this request
+     */
+    public IdentityAgentMandateRequest validFrom(Instant validFrom) {
+        this.validFrom = validFrom;
+        return this;
+    }
+
+    /**
+     * @param validUntil end of validity, at most 366 days after the start (required)
+     * @return this request
+     */
+    public IdentityAgentMandateRequest validUntil(Instant validUntil) {
+        this.validUntil = validUntil;
+        return this;
+    }
+
+    /** @return a description without values */
+    @Override
+    public String toString() {
+        return "IdentityAgentMandateRequest{…}";
+    }
+}

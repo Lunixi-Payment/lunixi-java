@@ -24,6 +24,9 @@ import com.lunixi.sdk.internal.RouteRequest;
  * snapshot, not an allow / review / block verdict (that is the fraud decision). Every call is checked against
  * {@link IdentityRoutes} before sending. Calls return the envelope's {@code data}; {@link #listSessions(Map)} returns
  * a {@link RoutePage}.
+ *
+ * <p>{@link #agents()} verifies an agent that called your API or MCP tool without a browser;
+ * {@link #agentMandates()} records what a user allowed an agent to do.
  */
 public final class IdentityClient {
 
@@ -31,12 +34,26 @@ public final class IdentityClient {
             "metadata");
 
     private final RouteRequest routes;
+    private final IdentityAgentsClient agents;
+    private final IdentityAgentMandatesClient agentMandates;
 
     /**
      * @param api the gateway client
      */
     public IdentityClient(ApiClient api) {
         this.routes = new RouteRequest(api, IdentityRoutes.ROUTES);
+        this.agents = new IdentityAgentsClient(routes);
+        this.agentMandates = new IdentityAgentMandatesClient(routes);
+    }
+
+    /** @return agent verification without a browser ({@code POST /api/v1/identity/agents/verify}) */
+    public IdentityAgentsClient agents() {
+        return agents;
+    }
+
+    /** @return agent mandates ({@code /api/v1/identity/agent-mandates}) */
+    public IdentityAgentMandatesClient agentMandates() {
+        return agentMandates;
     }
 
     /**

@@ -289,6 +289,36 @@ Every call is checked against `SubscriptionRoutes` before sending: unknown or mi
 
 `client.identity()` reads device and account-linking signals (`/api/v1/identity/live-sessions`, access token only): `analyzeSync`, `analyze`, `accountLinks`, `getSession`, `relatedSessions`, `timeline`, `topSources` and `listSessions`. It returns risk flags, reason codes and the identity snapshot, not a verdict. `IdentityClient.isDeviceShared(accountLinks[, threshold])` and `linkReasons(accountLinks)` read an `accountLinks` answer.
 
+### Agents calling your API or MCP tools
+
+When an AI agent calls your API or a tool of your own MCP server, there is no browser and no fingerprint. `client.identity().agents().verify(...)` checks the agent's HTTP message signature that reached your server and, optionally, an agent mandate: what the customer allowed the agent to do. The answer is evidence; Lunixi does not allow or deny anything, your rule decides.
+
+```java
+// Once: the customer allows an agent to pay up to TRY 500 per payment, TRY 2,000 in total.
+Map<String, Object> mandate = client.identity().agentMandates().create(
+        IdentityAgentMandateRequest.create("customer-42", "agent.example")   // your customer id, stored as a keyed hash
+                .actorId("assistant-01")
+                .limits("50000", "200000", "TRY")
+                .validUntil(Instant.now().plus(Duration.ofDays(30))));
+
+// Per call: forward the signature headers exactly as received.
+Map<String, Object> evidence = client.identity().agents().verify(
+        IdentityAgentVerifyRequest.create("mcp", "order-42-attempt-1")
+                .httpSignature(IdentityAgentHttpSignature.of("POST", "shop.example.com", "/mcp")
+                        .signature(signature).signatureInput(signatureInput).signatureAgent(signatureAgent))
+                .mandate((String) mandate.get("id"), "12500", "TRY")
+                .subjectRef("customer-42")
+                .consume(true));
+// evidence.agent.classification: verified_agent, verification_failed, none, …
+```
+
+- Only an HTTP message signature is accepted as proof. An agent that cannot be verified is an answer (`verification_failed` or `none`), not an exception.
+- The authority must be one of the allowed origins of your active publishable key for identity; otherwise the signature is reported as failed.
+- `consume(true)` debits the mandate only for a verified agent, with `subjectRef`, and a signature with a nonce; otherwise `mandateConsumption.skippedReason` says why not. The same idempotency key (a body field, not a header) returns the first answer (`replayed: true`) and never debits twice; the same key with another request is 409 `identity.agent_verify.idempotency_conflict`.
+- The signed evidence (`proof.token`) and the signed mandate (`documentJws`) come back only when signed with an asymmetric key (`proof.verifiable`, `documentVerifiable` true).
+- Mandates: `get(id)`, `list(IdentityAgentMandateFilter.create().status("active").limit(50))`, `iterate(filter)`, `revoke(id, reason)`. A mandate that is not yours throws `LunixiApiException` with status 404 and code `identity.agent_mandate.not_found` (`IdentityAgentValues.ErrorCode`).
+- Error messages name the field, never its value: signature headers and customer references stay out of them.
+
 ## Marketplace
 
 `client.marketplace()` splits a payment across sub-dealers and manages them. The split charges (`createCheckoutIntent`, `chargeMarketplaceCard2d`, `chargeMarketplaceCard3d`, and the raw `chargeMarketplaceCard`) go to `/api/v1/payments/marketplace/*`, signed, with an optional `Idempotency-Key`. Pass one leg per sub-dealer, `{subDealerId, amountMinor, scenario?}`, and the `multiSellerPolicy` (`ALL_OR_NOTHING` by default); the legs must add up to `amount`, and a card charge needs `amount`, `currency`, `orderId`, `card` and the order details (`buyer`, `billingAddress`, at least one basket item; `shippingAddress` for a `PHYSICAL` item); a checkout intent needs the order details too, `buyer.ip` may be left out there. Card data is sent as given and never put in an error message. A checkout answer without a token or form throws `LunixiApiException`.

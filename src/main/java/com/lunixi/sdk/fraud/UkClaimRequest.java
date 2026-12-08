@@ -29,9 +29,14 @@ final class UkClaimRequest {
 
     /** Validates the {@code X-Actor-Id} value and returns it trimmed. */
     static String actorId(String actorId) {
+        return actorId(actorId, "the analyst recording the claim");
+    }
+
+    /** Validates the {@code X-Actor-Id} value of {@code who}'s action and returns it trimmed. */
+    static String actorId(String actorId, String who) {
         String value = actorId == null ? "" : actorId.trim();
         if (!ACTOR_ID.matcher(value).matches()) {
-            throw new ConfigurationException("actorId (X-Actor-Id) is required: the analyst recording the claim, "
+            throw new ConfigurationException("actorId (X-Actor-Id) is required: " + who + ", "
                     + "1-64 characters of letters, digits and . _ @ + -");
         }
         return value;

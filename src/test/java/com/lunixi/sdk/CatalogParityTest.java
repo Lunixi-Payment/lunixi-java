@@ -27,8 +27,10 @@ import com.lunixi.sdk.bankconnect.BankPosEvents;
 import com.lunixi.sdk.bankconnect.BankTransferEvents;
 import com.lunixi.sdk.bankconnect.BankTransferRoutes;
 import com.lunixi.sdk.fraud.FraudEvents;
+import com.lunixi.sdk.fraud.NamedListValues;
 import com.lunixi.sdk.fraud.UkClaimValues;
 import com.lunixi.sdk.http.Route;
+import com.lunixi.sdk.identity.IdentityAgentValues;
 import com.lunixi.sdk.identity.IdentityRoutes;
 import com.lunixi.sdk.insurance.InsuranceEvents;
 import com.lunixi.sdk.insurance.InsuranceValues;
@@ -187,6 +189,16 @@ class CatalogParityTest {
         fraud.put("UK_CLAIM_SCAM_TYPES", UkClaimValues.SCAM_TYPES);
         fraud.put("UK_CLAIM_SCHEMES", UkClaimValues.SCHEMES);
         fraud.put("UK_CLAIM_DEADLINE_KINDS", UkClaimValues.DEADLINE_KINDS);
+        fraud.put("NAMED_LIST_VALUE_KINDS", NamedListValues.VALUE_KINDS);
+        fraud.put("NAMED_LIST_PERSONAL_DATA_KINDS", NamedListValues.PERSONAL_DATA_KINDS);
+        fraud.put("NAMED_LIST_ITEM_VERDICTS", NamedListValues.ITEM_VERDICTS);
+        fraud.put("NAMED_LIST_ITEM_REASONS", NamedListValues.ITEM_REASONS);
+        fraud.put("NAMED_LIST_SCOPES", NamedListValues.SCOPES);
+        fraud.put("NAMED_LIST_STATUSES", NamedListValues.STATUSES);
+        fraud.put("NAMED_LIST_CREATE_FIELDS", NamedListValues.CREATE_FIELDS);
+        fraud.put("NAMED_LIST_UPDATE_FIELDS", NamedListValues.UPDATE_FIELDS);
+        fraud.put("NAMED_LIST_ITEM_FIELDS", NamedListValues.ITEM_FIELDS);
+        fraud.put("NAMED_LIST_REMOVE_FIELDS", NamedListValues.REMOVE_FIELDS);
         expected.put("fraud", fraud);
         Map<String, List<String>> wallet = new LinkedHashMap<>();
         wallet.put("WALLET_AMOUNT_FIELDS", WalletRoutes.AMOUNT_FIELDS);
@@ -291,7 +303,18 @@ class CatalogParityTest {
         kyc.put("EvidencePurpose.ALL", KycValues.EvidencePurpose.ALL);
         kyc.put("AchievedAssurance.DOMAINS", KycValues.AssuranceDomain.ALL);
         expected.put("kyc", kyc);
-        expected.put("identity", Map.of("IDENTITY_ANALYZE_FIELDS", IdentityRoutes.ANALYZE_FIELDS));
+        Map<String, List<String>> identity = new LinkedHashMap<>();
+        identity.put("IDENTITY_ANALYZE_FIELDS", IdentityRoutes.ANALYZE_FIELDS);
+        identity.put("IDENTITY_AGENT_VERIFY_FIELDS", IdentityRoutes.AGENT_VERIFY_FIELDS);
+        identity.put("IDENTITY_AGENT_MANDATE_CREATE_FIELDS", IdentityRoutes.AGENT_MANDATE_CREATE_FIELDS);
+        identity.put("IDENTITY_AGENT_SURFACES", IdentityAgentValues.SURFACES);
+        identity.put("IDENTITY_AGENT_PRODUCT_CONTEXTS", IdentityAgentValues.PRODUCT_CONTEXTS);
+        identity.put("IDENTITY_AGENT_CLASSIFICATIONS", IdentityAgentValues.CLASSIFICATIONS);
+        identity.put("IDENTITY_AGENT_MANDATE_EVIDENCE_STATUSES", IdentityAgentValues.MANDATE_EVIDENCE_STATUSES);
+        identity.put("IDENTITY_AGENT_MANDATE_STATUSES", IdentityAgentValues.MANDATE_STATUSES);
+        identity.put("IDENTITY_AGENT_MANDATE_REASON_CODES", IdentityAgentValues.MANDATE_REASON_CODES);
+        identity.put("IDENTITY_AGENT_CONSUMPTION_SKIP_REASONS", IdentityAgentValues.CONSUMPTION_SKIP_REASONS);
+        expected.put("identity", identity);
         expected.put("marketplace", Map.of(
                 "MARKETPLACE_SELLER_FIELDS", MarketplaceRoutes.SELLER_FIELDS,
                 "MARKETPLACE_CHARGE_REQUIRED_FIELDS", MarketplaceRoutes.CHARGE_REQUIRED_FIELDS));
@@ -401,6 +424,7 @@ class CatalogParityTest {
         marketplace.put("MarketplaceDealerType", MarketplaceValues.DealerType.class);
         marketplace.put("MarketplaceMultiSellerPolicy", MarketplaceValues.MultiSellerPolicy.class);
         expected.put("marketplace", marketplace);
+        expected.put("identity", Map.of("IdentityAgentErrorCode", IdentityAgentValues.ErrorCode.class));
         Map<String, Class<?>> bank = new LinkedHashMap<>();
         bank.put("BankCapability", BankConnectValues.Capability.class);
         bank.put("BankTransferArrival", BankConnectValues.TransferArrival.class);

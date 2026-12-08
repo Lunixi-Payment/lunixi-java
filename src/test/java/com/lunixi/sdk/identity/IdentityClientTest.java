@@ -49,10 +49,11 @@ class IdentityClientTest {
 
     @Test
     void routesAreBearerOnly() {
-        assertEquals(8, IdentityRoutes.ROUTES.size());
+        assertEquals(13, IdentityRoutes.ROUTES.size());
         IdentityRoutes.ROUTES.forEach((name, route) -> {
             assertFalse(route.stepUp(), name);
-            assertTrue(route.path().startsWith("/api/v1/identity/live-sessions"), name);
+            assertFalse(route.idempotencyKey(), name);
+            assertTrue(route.path().startsWith("/api/v1/identity/"), name);
         });
     }
 
