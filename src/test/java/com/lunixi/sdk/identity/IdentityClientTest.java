@@ -90,7 +90,9 @@ class IdentityClientTest {
         Map<String, Object> request = map("paymentId", "pay_1");
         identity.analyzeSync(request);
         identity.analyze(request);
-        identity.analyzeSync(map("paymentId", "pay_1", "requestNonce", "nonce-fixture-1"));
+        identity.analyzeSync(map("paymentId", "pay_1", "requestNonce", "nonce-fixture-1",
+                "telemetry", map("agentSignals", map("schemaVersion", 1))));
+        assertTrue(Json.parseObject(transport.apiCalls().get(2).body).get("telemetry") instanceof Map);
         String first = (String) Json.parseObject(transport.apiCalls().get(0).body).get("requestNonce");
         String second = (String) Json.parseObject(transport.apiCalls().get(1).body).get("requestNonce");
         assertTrue(first.matches("[0-9a-f]{32}"), first);

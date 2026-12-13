@@ -18,7 +18,7 @@ public final class IdentityRoutes {
     /** Body of {@code analyze} / {@code analyzeSync}; the nested objects are forwarded as given. */
     public static final List<String> ANALYZE_FIELDS = List.of("subjectType", "subjectId", "productContext",
             "integrationMode", "customer", "device", "session", "source", "account", "metadata", "paymentId",
-            "requestNonce");
+            "requestNonce", "telemetry");
 
     /** Longest {@code requestNonce} of the analysis the gateway accepts. */
     public static final int REQUEST_NONCE_MAX_LENGTH = 200;
