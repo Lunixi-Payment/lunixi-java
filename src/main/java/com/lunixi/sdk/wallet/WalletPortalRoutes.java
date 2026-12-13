@@ -62,6 +62,7 @@ public final class WalletPortalRoutes {
                 "currency", CURRENCY,
                 "paymentPurpose", WalletFieldRule.text(64),
                 "scheduleVersionId", WalletFieldRule.text(64),
+                "feeQuoteToken", WalletFieldRule.text(2048),
                 "locale", WalletFieldRule.text(8));
 
         routes.put("getMe", get("/me"));
@@ -110,7 +111,7 @@ public final class WalletPortalRoutes {
         routes.put("initiateW2W", post("/me/transfers/w2w").keyed()
                 .withRequired("sourceWalletAccountId", "amount", "currency")
                 .withOptional("easyAddressResolutionId", "destinationWalletNo", "destinationPhone", "paymentPurpose",
-                        "scheduleVersionId", "locale"));
+                        "scheduleVersionId", "feeQuoteToken", "locale"));
         checks.put("initiateW2W", WalletRouteChecks.rules(transfer));
         routes.put("completeW2W", post("/me/transfers/w2w/:operationId/complete").keyed()
                 .withRequired("integrityHash", "nonce").withOptional("otpCode", "trustedActionToken"));

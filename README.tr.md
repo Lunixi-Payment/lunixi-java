@@ -212,6 +212,38 @@ client.wallet().transfers().completeW2W((String) started.get("operationId"), Map
 
 Para iki adımda hareket eder: `initiate…` limiti ayırır, `complete…` dönen `integrityHash` ve `nonce` değerleriyle (istendiğinde OTP ile) kesinleştirir; complete çağrıları `operationId` değerini gövdeye kendileri ekler. Listeler bir `WalletPage` döndürür; `iterate(filters)` imleçleri izler. `qr().image(qrId, format, scale)` SVG veya PNG baytlarını döndürür. Toplu ödemeler dört göz ilkesini izler: onaylayan anahtar, oluşturan anahtardan farklı olmalıdır.
 
+### Ücret kuralları
+
+Ücret kuralları: teklifi müşteriyle alın (`endUserId`; kural bunlara bakıyorsa `rail` / `recipientType` / `merchantEndUserId`) ve ücreti nedeniyle gösterin: `appliedRuleName` (kurala panelde verdiğiniz ad, müşteriye dönük metin), `resultKind` ve kalan ücretsiz hak (`allowance`: `unit`, `period`, `limit`, `remaining`). İşlemi başlatırken teklifteki `feeQuoteToken` değerini geri gönderin: müşteri onaylamadan önce ücret değiştiyse (kural ya da tarife değişti, hak kullanıldı ya da belge 10 dakikadan eski) gateway başlatmayı reddeder (400 `WALLET_VALIDATION` "… re-quote required"; değiştirilmiş belgede `WALLET_INTEGRITY_INVALID`) ve para hareket etmez. Yeniden teklif alın, yeni ücreti gösterin ve müşteriden yeni anahtarla yeniden onay isteyin; sessizce yeniden denemeyin. İşlemler `initiationChannel`, `feeRuleName` ve `feeResultKind` taşır.
+
+Kart harcaması teklifi (`operationType` `CARD_AUTH`): gerçek bir kart harcamasında alınacak ücreti görmek için isteğe bağlı `merchantCode` (işyeri kodu, 4 rakam), `spendRegion` (`DOMESTIC`, `INTERNATIONAL`) ve `cardEntryMode` (`CONTACTLESS`, `CHIP`, `ECOMMERCE`, `OTHER`) alanlarını gönderin. Göndermediğiniz alan harcamada bilgi gelmemiş sayılır: o alana bakan ücret kuralı uygulanmaz. Başka bir `operationType` ile gateway bu alanları reddeder (400 `WALLET_VALIDATION`). Değerler: `WalletValues.FeeSpendRegion`, `WalletValues.FeeCardEntryMode`.
+
+Kartla yükleme teklifi (`operationType` `TOPUP_CARD`): karttan yükleme tutarı çekilir, ücret ve vergisi cüzdana geçen tutardan düşer. Ücret + vergi tutardan küçük değilse teklif `amountTooLow: true` taşır ve bu tutarla yükleme, kart çekilmeden reddedilir (422 `WALLET_TOPUP_AMOUNT_TOO_LOW`, `WalletValues.FeeErrorCode.TOPUP_AMOUNT_TOO_LOW`): müşteriden daha yüksek bir tutar isteyin. Diğer hareketlerde `amountTooLow` her zaman `false` olur; alanı henüz göndermeyen gateway için `false` sayın.
+
+```java
+Map<String, Object> quote = client.wallet().fees().quote(Map.of(
+        "programId", programId, "operationType", WalletValues.FeeOperationType.W2IBAN_WITHDRAW,
+        "currency", "TRY", "amount", "50000", "endUserId", endUserId, "rail", WalletValues.FeeRail.FAST));
+Map<String, Object> request = new HashMap<>(ibanTransfer);
+request.put("feeQuoteToken", quote.get("feeQuoteToken"));
+try {
+    client.wallet().transfers().initiateW2Iban(request, initKey);
+} catch (LunixiApiException e) {
+    if (!WalletValues.FeeErrorCode.isRequoteRequired(e.code().orElse(null), e.getMessage())) {
+        throw e;
+    }
+    // ücret değişti: yeniden teklif, yeni ücreti göster, yeniden onay (yeni anahtar)
+}
+
+// bir kart harcamasının ücreti (yalnız kart harcaması)
+Map<String, Object> cardQuote = client.wallet().fees().quote(Map.of(
+        "programId", programId, "operationType", WalletValues.FeeOperationType.CARD_AUTH,
+        "currency", "TRY", "amount", "50000", "endUserId", endUserId, "merchantCode", "5411",
+        "spendRegion", WalletValues.FeeSpendRegion.INTERNATIONAL,
+        "cardEntryMode", WalletValues.FeeCardEntryMode.CONTACTLESS));
+```
+
+
 ## Banka hesapları
 
 `client.bankConnect()` bağlı banka hesaplarınızı okur (`/api/v1/bank-connect`): `listBanks`, `listConnections` / `getConnection`, `listAccounts` / `getAccount`, `listBalances`, `listTransactions` / `getTransaction` (her liste `iterate…` ile) ve `requestSync(accountId)`. Her çağrı imzalıdır. Filtreler göndermeden önce `BankConnectValues.FILTERS` ile denetlenir: değer kümeleri, 1–100 arası `limit`, en fazla 100 hesap kimliği, `minAmountMinor <= maxAmountMinor` koşuluyla küçük birim tutar string'leri, yalnız `bookedFrom` ile birlikte `bookedTo` ve en fazla 92 günlük aralık. Banka bağlama yalnız Lunixi panelinden yapılır.

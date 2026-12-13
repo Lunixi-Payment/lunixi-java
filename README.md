@@ -188,6 +188,39 @@ client.wallet().transfers().completeW2W((String) started.get("operationId"), Map
 
 Money moves in two steps: `initiate…` reserves the limit, `complete…` commits it with the returned `integrityHash` and `nonce` (and the OTP when asked); the complete calls put `operationId` into the body themselves. Lists return a `WalletPage`; `iterate(filters)` follows the cursors. `qr().image(qrId, format, scale)` returns the SVG or PNG bytes. Bulk payouts follow maker-checker: the approving key must differ from the creating key.
 
+### Fee rules
+
+Fee rules: quote with the customer (`endUserId`, and `rail` / `recipientType` / `merchantEndUserId` when the rule depends on them) and show the fee with its reason: `appliedRuleName` (the name you gave the rule in the panel, customer-facing), `resultKind` and the remaining free allowance (`allowance`: `unit`, `period`, `limit`, `remaining`). Send the quote's `feeQuoteToken` back when starting the operation: if the fee changed before the customer confirmed (a rule or schedule changed, the allowance was used, or the token is older than 10 minutes), the gateway refuses the start (400 `WALLET_VALIDATION` "… re-quote required", or `WALLET_INTEGRITY_INVALID` for an altered token) and no money moves. Quote again, show the new fee and ask the customer to confirm again with a new key; never retry silently. Operations carry `initiationChannel`, `feeRuleName` and `feeResultKind`.
+
+Card spending quote (`operationType` `CARD_AUTH`): send the optional `merchantCode` (the merchant's 4-digit category code), `spendRegion` (`DOMESTIC`, `INTERNATIONAL`) and `cardEntryMode` (`CONTACTLESS`, `CHIP`, `ECOMMERCE`, `OTHER`) to get the fee a real card spend would be charged. A field you leave out counts as not provided with the spend: a fee rule that looks at it does not apply. With any other `operationType` the gateway refuses these fields (400 `WALLET_VALIDATION`). Values: `WalletValues.FeeSpendRegion`, `WalletValues.FeeCardEntryMode`.
+
+Card top-up quote (`operationType` `TOPUP_CARD`): the card is charged the amount, and the fee and its tax come out of the money added to the wallet. When fee + tax is not less than the amount the quote carries `amountTooLow: true`, and starting that top-up is refused before the card is charged (422 `WALLET_TOPUP_AMOUNT_TOO_LOW`, `WalletValues.FeeErrorCode.TOPUP_AMOUNT_TOO_LOW`): ask the customer for a higher amount. `amountTooLow` is `false` for every other movement; a gateway that does not send it yet means `false`.
+
+```java
+Map<String, Object> quote = client.wallet().fees().quote(Map.of(
+        "programId", programId, "operationType", WalletValues.FeeOperationType.W2IBAN_WITHDRAW,
+        "currency", "TRY", "amount", "50000", "endUserId", endUserId, "rail", WalletValues.FeeRail.FAST));
+// show feeAmount + taxTotal, appliedRuleName, allowance
+Map<String, Object> request = new HashMap<>(ibanTransfer);
+request.put("feeQuoteToken", quote.get("feeQuoteToken"));
+try {
+    client.wallet().transfers().initiateW2Iban(request, initKey);
+} catch (LunixiApiException e) {
+    if (!WalletValues.FeeErrorCode.isRequoteRequired(e.code().orElse(null), e.getMessage())) {
+        throw e;
+    }
+    // the fee changed: quote again, show the new fee, ask again (new key)
+}
+
+// what a card spend would cost (card spending only)
+Map<String, Object> cardQuote = client.wallet().fees().quote(Map.of(
+        "programId", programId, "operationType", WalletValues.FeeOperationType.CARD_AUTH,
+        "currency", "TRY", "amount", "50000", "endUserId", endUserId, "merchantCode", "5411",
+        "spendRegion", WalletValues.FeeSpendRegion.INTERNATIONAL,
+        "cardEntryMode", WalletValues.FeeCardEntryMode.CONTACTLESS));
+```
+
+
 ### Customer session on your site (merchant-vouched)
 
 Your customers can use their wallet on your site without a separate wallet login. Your signature stands in for the password on first activation, never for the code: the session opens only when the customer types the code sent to the e-mail address you pinned when you created them. The key needs `wallet:program:read`, `wallet:enduser:read`, `wallet:enduser:manage` and `wallet:customer-session:create`; a missing one is always 403 `auth.permission.forbidden`. Do not give this key money permissions.

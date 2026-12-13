@@ -10,8 +10,10 @@ import com.lunixi.sdk.http.Envelope;
  * <p>Money moves in two steps: {@code initiate…} reserves the limit and returns {@code {operationId, integrityHash,
  * nonce, otpRequired, …}}; {@code complete…} with the same {@code integrityHash} and {@code nonce} (and the OTP when
  * {@code otpRequired}) commits it. The complete calls put {@code operationId} into the body themselves. Quote first
- * to show the fee; pass its {@code scheduleVersionId} to {@code initiate…} to hold that fee. Every call names the end
- * user it moves money for ({@code endUserId}).
+ * to show the fee; send its {@code feeQuoteToken} back to {@code initiate…} to hold that fee
+ * ({@code scheduleVersionId} keeps working). If the fee changed before the customer confirmed, {@code initiate…} is
+ * refused ({@link WalletValues.FeeErrorCode#isRequoteRequired}): quote again, show the new fee and ask again. Every
+ * call names the end user it moves money for ({@code endUserId}).
  */
 public final class WalletTransfers {
 

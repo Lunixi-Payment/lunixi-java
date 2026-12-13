@@ -1,6 +1,7 @@
 package com.lunixi.sdk.wallet;
 
 import java.util.List;
+import java.util.regex.Pattern;
 
 /** Wallet wire values ({@code /api/v1/wallet}). The same sets as the Node and PHP SDKs. */
 public final class WalletValues {
@@ -300,4 +301,278 @@ public final class WalletValues {
     public static final List<String> CUSTOMER_CONTACT_FIELDS = List.of("email");
     /** The longest {@code customerContact.email}. */
     public static final int CUSTOMER_CONTACT_EMAIL_MAX = 160;
+
+    /** Movements a fee can be defined for: {@code operationType} of {@code fees().quote} (15). Card spending
+     * ({@code CARD_AUTH}) is charged on the authorisation. */
+    public static final class FeeOperationType {
+        public static final String W2W_TRANSFER = "W2W_TRANSFER";
+        public static final String W2IBAN_WITHDRAW = "W2IBAN_WITHDRAW";
+        public static final String WITHDRAW_BANK = "WITHDRAW_BANK";
+        public static final String TOPUP_CARD = "TOPUP_CARD";
+        public static final String TOPUP_AGENT = "TOPUP_AGENT";
+        public static final String PAYMENT_BUY = "PAYMENT_BUY";
+        public static final String BILL_PAY = "BILL_PAY";
+        public static final String CASHOUT_ATM = "CASHOUT_ATM";
+        public static final String CASHOUT_QR = "CASHOUT_QR";
+        public static final String TOPUP_TRANSFER = "TOPUP_TRANSFER";
+        public static final String BULK_PAYOUT_WALLET = "BULK_PAYOUT_WALLET";
+        public static final String BULK_PAYOUT_IBAN = "BULK_PAYOUT_IBAN";
+        public static final String CRYPTO_SWAP = "CRYPTO_SWAP";
+        public static final String CRYPTO_TRANSFER = "CRYPTO_TRANSFER";
+        public static final String CARD_AUTH = "CARD_AUTH";
+        public static final List<String> ALL = List.of(
+                W2W_TRANSFER, W2IBAN_WITHDRAW, WITHDRAW_BANK, TOPUP_CARD, TOPUP_AGENT, PAYMENT_BUY, BILL_PAY,
+                CASHOUT_ATM, CASHOUT_QR, TOPUP_TRANSFER, BULK_PAYOUT_WALLET, BULK_PAYOUT_IBAN, CRYPTO_SWAP,
+                CRYPTO_TRANSFER, CARD_AUTH);
+
+        private FeeOperationType() {
+        }
+    }
+
+    /** {@code operationType} of an operation. */
+    public static final class OperationType {
+        public static final String W2W_TRANSFER = "W2W_TRANSFER";
+        public static final String W2IBAN_WITHDRAW = "W2IBAN_WITHDRAW";
+        public static final String WITHDRAW_BANK = "WITHDRAW_BANK";
+        public static final String TOPUP_CARD = "TOPUP_CARD";
+        public static final String TOPUP_TRANSFER = "TOPUP_TRANSFER";
+        public static final String TOPUP_AGENT = "TOPUP_AGENT";
+        public static final String TOPUP_REFUND = "TOPUP_REFUND";
+        public static final String PAYMENT_BUY = "PAYMENT_BUY";
+        public static final String REFUND_CREDIT = "REFUND_CREDIT";
+        public static final String CASHOUT_ATM = "CASHOUT_ATM";
+        public static final String CASHOUT_QR = "CASHOUT_QR";
+        public static final String BILL_PAY = "BILL_PAY";
+        public static final String CRYPTO_SWAP = "CRYPTO_SWAP";
+        public static final String CARD_AUTH = "CARD_AUTH";
+        public static final String FEE_GOODWILL_CREDIT = "FEE_GOODWILL_CREDIT";
+        public static final List<String> ALL = List.of(
+                W2W_TRANSFER, W2IBAN_WITHDRAW, WITHDRAW_BANK, TOPUP_CARD, TOPUP_TRANSFER, TOPUP_AGENT, TOPUP_REFUND,
+                PAYMENT_BUY, REFUND_CREDIT, CASHOUT_ATM, CASHOUT_QR, BILL_PAY, CRYPTO_SWAP, CARD_AUTH,
+                FEE_GOODWILL_CREDIT);
+
+        private OperationType() {
+        }
+    }
+
+    /** {@code resultKind} of a fee quote and {@code feeResultKind} of an operation. */
+    public static final class FeeResultKind {
+        public static final String NO_TARIFF = "NO_TARIFF";
+        public static final String TARIFF = "TARIFF";
+        public static final String OWN_FEE = "OWN_FEE";
+        public static final String DISCOUNT = "DISCOUNT";
+        public static final String FREE = "FREE";
+        public static final String ALLOWANCE = "ALLOWANCE";
+        public static final List<String> ALL = List.of(NO_TARIFF, TARIFF, OWN_FEE, DISCOUNT, FREE, ALLOWANCE);
+
+        private FeeResultKind() {
+        }
+    }
+
+    /** {@code feeReason} the customer portal returns (no internal rule key). */
+    public static final class FeeReason {
+        public static final String NO_FEE = "NO_FEE";
+        public static final String TARIFF = "TARIFF";
+        public static final String OWN_FEE = "OWN_FEE";
+        public static final String DISCOUNT = "DISCOUNT";
+        public static final String FREE = "FREE";
+        public static final String ALLOWANCE = "ALLOWANCE";
+        public static final List<String> ALL = List.of(NO_FEE, TARIFF, OWN_FEE, DISCOUNT, FREE, ALLOWANCE);
+
+        private FeeReason() {
+        }
+    }
+
+    /** {@code rail} of a fee quote (IBAN transfer / bank withdrawal). */
+    public static final class FeeRail {
+        public static final String FAST = "FAST";
+        public static final String EFT = "EFT";
+        public static final String HAVALE = "HAVALE";
+        public static final List<String> ALL = List.of(FAST, EFT, HAVALE);
+
+        private FeeRail() {
+        }
+    }
+
+    /** {@code recipientType} of a fee quote (wallet-to-wallet transfer). */
+    public static final class FeeRecipientType {
+        public static final String PERSONAL = "PERSONAL";
+        public static final String BUSINESS = "BUSINESS";
+        public static final List<String> ALL = List.of(PERSONAL, BUSINESS);
+
+        private FeeRecipientType() {
+        }
+    }
+
+    /** {@code spendRegion} of a card spending ({@code CARD_AUTH}) fee quote. */
+    public static final class FeeSpendRegion {
+        public static final String DOMESTIC = "DOMESTIC";
+        public static final String INTERNATIONAL = "INTERNATIONAL";
+        public static final List<String> ALL = List.of(DOMESTIC, INTERNATIONAL);
+
+        private FeeSpendRegion() {
+        }
+    }
+
+    /** {@code cardEntryMode} of a card spending ({@code CARD_AUTH}) fee quote: how the card was used. */
+    public static final class FeeCardEntryMode {
+        public static final String CONTACTLESS = "CONTACTLESS";
+        public static final String CHIP = "CHIP";
+        public static final String ECOMMERCE = "ECOMMERCE";
+        public static final String OTHER = "OTHER";
+        public static final List<String> ALL = List.of(CONTACTLESS, CHIP, ECOMMERCE, OTHER);
+
+        private FeeCardEntryMode() {
+        }
+    }
+
+    /** {@code clamp} of a fee quote: raised to the minimum or cut to the maximum. */
+    public static final class FeeClamp {
+        public static final String MIN = "MIN";
+        public static final String MAX = "MAX";
+        public static final List<String> ALL = List.of(MIN, MAX);
+
+        private FeeClamp() {
+        }
+    }
+
+    /** Unit of a free allowance: movements or a minor-unit amount. */
+    public static final class FeeAllowanceUnit {
+        public static final String COUNT = "COUNT";
+        public static final String AMOUNT = "AMOUNT";
+        public static final List<String> ALL = List.of(COUNT, AMOUNT);
+
+        private FeeAllowanceUnit() {
+        }
+    }
+
+    /** Period of a free allowance. */
+    public static final class FeeAllowancePeriod {
+        public static final String DAY = "DAY";
+        public static final String WEEK = "WEEK";
+        public static final String MONTH = "MONTH";
+        public static final String YEAR = "YEAR";
+        public static final String LIFETIME = "LIFETIME";
+        public static final List<String> ALL = List.of(DAY, WEEK, MONTH, YEAR, LIFETIME);
+
+        private FeeAllowancePeriod() {
+        }
+    }
+
+    /** {@code initiationChannel} of an operation: where it was started (set by the gateway). */
+    public static final class InitiationChannel {
+        public static final String APP = "APP";
+        public static final String API = "API";
+        public static final String PANEL = "PANEL";
+        public static final String QR_MERCHANT = "QR_MERCHANT";
+        public static final String QR_P2P = "QR_P2P";
+        public static final String TERMINAL = "TERMINAL";
+        public static final String CPM = "CPM";
+        public static final String INVOICE = "INVOICE";
+        public static final String AGENT = "AGENT";
+        public static final String ATM = "ATM";
+        public static final String CARD_NETWORK = "CARD_NETWORK";
+        public static final String BANK_INBOUND = "BANK_INBOUND";
+        public static final String BULK = "BULK";
+        public static final String SYSTEM = "SYSTEM";
+        public static final List<String> ALL = List.of(
+                APP, API, PANEL, QR_MERCHANT, QR_P2P, TERMINAL, CPM, INVOICE, AGENT, ATM, CARD_NETWORK, BANK_INBOUND,
+                BULK, SYSTEM);
+
+        private InitiationChannel() {
+        }
+    }
+
+    /**
+     * {@code feeStatus} of a card spend (portal card movements): {@code NONE} no fee; {@code RESERVED} the
+     * authorisation is open, the reserved fee is shown; {@code CHARGED} the spend cleared, the fee taken is shown;
+     * {@code RETURNED} declined, reversed or expired: the reserved fee is shown and {@code totalCharge} is "0".
+     */
+    public static final class CardFeeStatus {
+        public static final String NONE = "NONE";
+        public static final String RESERVED = "RESERVED";
+        public static final String CHARGED = "CHARGED";
+        public static final String RETURNED = "RETURNED";
+        public static final List<String> ALL = List.of(NONE, RESERVED, CHARGED, RETURNED);
+
+        private CardFeeStatus() {
+        }
+    }
+
+    /**
+     * {@code details} of 422 {@code WALLET_BULK_INSUFFICIENT_FUNDS} ({@code LunixiApiException#response()}):
+     * minor-unit amounts in the batch currency; {@code requiredMinor} = amounts + fees + taxes,
+     * {@code shortfallMinor} = what is missing.
+     */
+    public static final List<String> BULK_INSUFFICIENT_FUNDS_DETAIL_FIELDS = List.of("requiredMinor",
+            "availableMinor", "shortfallMinor", "amountMinor", "feeTotalMinor", "taxTotalMinor", "currency");
+
+    /**
+     * A fee refund credit ({@code operationType} {@code FEE_GOODWILL_CREDIT}) carries {@code paymentPurpose}
+     * {@code FEE_REFUND:<movement>} and {@code destinationRef} = the record the fee was taken on.
+     */
+    public static final class FeeRefund {
+        public static final String PURPOSE_PREFIX = "FEE_REFUND:";
+        private static final Pattern MOVEMENT = Pattern.compile("^[A-Z0-9_]{1,48}$");
+
+        private FeeRefund() {
+        }
+
+        /**
+         * The movement whose fee was refunded.
+         *
+         * @param paymentPurpose the operation's {@code paymentPurpose}
+         * @return the movement ({@code FEE_REFUND:CASHOUT_ATM} gives {@code CASHOUT_ATM}), empty for any other
+         *     purpose
+         */
+        public static java.util.Optional<String> movementOf(String paymentPurpose) {
+            String value = paymentPurpose == null ? "" : paymentPurpose.trim();
+            if (!value.startsWith(PURPOSE_PREFIX)) {
+                return java.util.Optional.empty();
+            }
+            String movement = value.substring(PURPOSE_PREFIX.length());
+            return MOVEMENT.matcher(movement).matches() ? java.util.Optional.of(movement)
+                    : java.util.Optional.empty();
+        }
+    }
+
+    /** Fee related error codes of the wallet routes. */
+    public static final class FeeErrorCode {
+        /** 400; with a {@code quote expired: … re-quote required} message the fee changed since the quote. */
+        public static final String VALIDATION = "WALLET_VALIDATION";
+        /** 400: the {@code feeQuoteToken} sent back was altered or is not readable. Quote again. */
+        public static final String QUOTE_INVALID = "WALLET_INTEGRITY_INVALID";
+        /** 422: a bulk payout with fees whose balance does not cover amounts + fees + taxes. */
+        public static final String BULK_INSUFFICIENT_FUNDS = "WALLET_BULK_INSUFFICIENT_FUNDS";
+        /**
+         * 422: a card top-up whose fee + tax is not less than the amount, so nothing would reach the wallet. The
+         * card is not charged; ask for a higher amount (the fee quote flags it with {@code amountTooLow}).
+         */
+        public static final String TOPUP_AMOUNT_TOO_LOW = "WALLET_TOPUP_AMOUNT_TOO_LOW";
+        /** The customer's free allowance was used up by another operation. */
+        public static final String ALLOWANCE_EXHAUSTED = "WALLET_FEE_ALLOWANCE_EXHAUSTED";
+
+        private static final Pattern REQUOTE_MESSAGE =
+                Pattern.compile("quote expired:.*re-quote required", Pattern.CASE_INSENSITIVE);
+
+        private FeeErrorCode() {
+        }
+
+        /**
+         * True when an {@code initiate…} call was refused because the fee shown to the customer is no longer the
+         * fee that would be charged (the fee changed, the {@code feeQuoteToken} expired after 10 minutes, or it
+         * belongs to another request). Quote again, show the new fee and ask the customer to confirm again; do not
+         * retry silently.
+         *
+         * @param code    the error code ({@code LunixiApiException#getCode()})
+         * @param message the error message ({@code LunixiApiException#getMessage()})
+         * @return whether a new quote is needed
+         */
+        public static boolean isRequoteRequired(String code, String message) {
+            if (QUOTE_INVALID.equals(code)) {
+                return true;
+            }
+            return VALIDATION.equals(code) && message != null && REQUOTE_MESSAGE.matcher(message).find();
+        }
+    }
 }

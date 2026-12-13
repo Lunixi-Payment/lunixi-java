@@ -21,6 +21,7 @@ import com.lunixi.sdk.LunixiConfig;
 import com.lunixi.sdk.auth.CanonicalRequest;
 import com.lunixi.sdk.auth.Ed25519KeyPair;
 import com.lunixi.sdk.exception.ConfigurationException;
+import com.lunixi.sdk.exception.LunixiApiException;
 import com.lunixi.sdk.http.Route;
 import com.lunixi.sdk.json.Json;
 import com.lunixi.sdk.support.RecordingTransport;
@@ -244,5 +245,113 @@ class WalletClientTest {
         assertEquals(BASE + "/ping", calls.get(0).url);
         assertEquals(BASE + "/programs/me", calls.get(1).url);
         calls.forEach(WalletClientTest::assertSigned);
+    }
+
+    @Test
+    void feeQuoteTakesTheCustomerAndInitiateTakesTheSignedQuoteBack() {
+        transport.enqueue(200, "{\"status\":\"success\",\"code\":\"SUCCESS\",\"data\":{\"feeAmount\":\"250\","
+                + "\"resultKind\":\"ALLOWANCE\",\"appliedRuleName\":\"First 3 free\","
+                + "\"feeQuoteToken\":\"signed.quote\"}}");
+        transport.enqueue(200, OK);
+        transport.enqueue(200, OK);
+        Map<String, Object> quote = wallet.fees().quote(map("programId", "p1",
+                "operationType", WalletValues.FeeOperationType.W2IBAN_WITHDRAW, "currency", "TRY", "amount", "50000",
+                "endUserId", "u1", "rail", WalletValues.FeeRail.FAST, "recipientType", "PERSONAL",
+                "merchantEndUserId", "b1"));
+        assertEquals("signed.quote", quote.get("feeQuoteToken"));
+        Map<String, Object> iban = map("endUserId", "u1", "sourceWalletAccountId", "a1", "beneficiaryName", "Ada",
+                "iban", "TR330006100519786457841326", "amount", "50000", "currency", "TRY",
+                "feeQuoteToken", quote.get("feeQuoteToken"));
+        wallet.transfers().initiateW2Iban(iban, KEY);
+        wallet.withdrawals().initiate(iban, KEY);
+        List<RecordingTransport.Call> calls = transport.apiCalls();
+        assertEquals("FAST", body(calls.get(0)).get("rail"));
+        assertEquals("u1", body(calls.get(0)).get("endUserId"));
+        assertEquals("signed.quote", body(calls.get(1)).get("feeQuoteToken"));
+        assertEquals("signed.quote", body(calls.get(2)).get("feeQuoteToken"));
+    }
+
+    @Test
+    void aCardSpendingQuoteCarriesTheMerchantCodeSpendRegionAndCardEntryMode() {
+        transport.enqueue(200, "{\"status\":\"success\",\"code\":\"SUCCESS\",\"data\":{\"feeAmount\":\"150\","
+                + "\"taxTotal\":\"0\",\"totalCharge\":\"150\"}}");
+        wallet.fees().quote(map("programId", "p1", "operationType", WalletValues.FeeOperationType.CARD_AUTH,
+                "currency", "TRY", "amount", "50000", "merchantCode", "5411",
+                "spendRegion", WalletValues.FeeSpendRegion.INTERNATIONAL,
+                "cardEntryMode", WalletValues.FeeCardEntryMode.CONTACTLESS));
+        Map<String, Object> sent = body(transport.apiCalls().get(0));
+        assertEquals("CARD_AUTH", sent.get("operationType"));
+        assertEquals("5411", sent.get("merchantCode"));
+        assertEquals("INTERNATIONAL", sent.get("spendRegion"));
+        assertEquals("CONTACTLESS", sent.get("cardEntryMode"));
+        assertEquals(List.of("DOMESTIC", "INTERNATIONAL"), WalletValues.FeeSpendRegion.ALL);
+        assertEquals(List.of("CONTACTLESS", "CHIP", "ECOMMERCE", "OTHER"), WalletValues.FeeCardEntryMode.ALL);
+    }
+
+    @Test
+    void aCardTopUpQuoteFlagsAnAmountTheFeeWouldConsume() {
+        transport.enqueue(200, "{\"status\":\"success\",\"code\":\"SUCCESS\",\"data\":{\"feeAmount\":\"500\","
+                + "\"taxTotal\":\"0\",\"totalCharge\":\"500\",\"amountTooLow\":true}}");
+        Map<String, Object> quote = wallet.fees().quote(map("programId", "p1",
+                "operationType", WalletValues.FeeOperationType.TOPUP_CARD, "currency", "TRY", "amount", "300"));
+        assertEquals(Boolean.TRUE, quote.get("amountTooLow"));
+        assertEquals("WALLET_TOPUP_AMOUNT_TOO_LOW", WalletValues.FeeErrorCode.TOPUP_AMOUNT_TOO_LOW);
+    }
+
+    @Test
+    void feeValuesFollowTheGateway() {
+        assertEquals(15, WalletValues.FeeOperationType.ALL.size());
+        assertTrue(WalletValues.FeeOperationType.ALL.contains("CARD_AUTH"));
+        assertTrue(WalletValues.FeeOperationType.ALL.containsAll(List.of("CASHOUT_ATM", "CASHOUT_QR", "TOPUP_TRANSFER",
+                "BULK_PAYOUT_WALLET", "BULK_PAYOUT_IBAN", "CRYPTO_SWAP", "CRYPTO_TRANSFER")));
+        assertTrue(WalletValues.OperationType.ALL.contains("FEE_GOODWILL_CREDIT"));
+        assertEquals(List.of("NO_TARIFF", "TARIFF", "OWN_FEE", "DISCOUNT", "FREE", "ALLOWANCE"),
+                WalletValues.FeeResultKind.ALL);
+        assertEquals(List.of("NO_FEE", "TARIFF", "OWN_FEE", "DISCOUNT", "FREE", "ALLOWANCE"),
+                WalletValues.FeeReason.ALL);
+        assertEquals(14, WalletValues.InitiationChannel.ALL.size());
+        assertEquals("WALLET_BULK_INSUFFICIENT_FUNDS", WalletValues.FeeErrorCode.BULK_INSUFFICIENT_FUNDS);
+    }
+
+    @Test
+    void aChangedFeeAsksForANewQuoteAndOtherRefusalsDoNot() {
+        for (String message : List.of("quote expired: fee changed since quote — re-quote required",
+                "quote expired: fee quote is no longer valid — re-quote required",
+                "quote expired: fee schedule version changed since quote — re-quote required")) {
+            assertTrue(WalletValues.FeeErrorCode.isRequoteRequired("WALLET_VALIDATION", message), message);
+        }
+        assertTrue(WalletValues.FeeErrorCode.isRequoteRequired("WALLET_INTEGRITY_INVALID", "token invalid"));
+        assertFalse(WalletValues.FeeErrorCode.isRequoteRequired("WALLET_VALIDATION", "amount must be positive"));
+        assertFalse(WalletValues.FeeErrorCode.isRequoteRequired("WALLET_LIMIT_EXCEEDED",
+                "quote expired: re-quote required"));
+        assertFalse(WalletValues.FeeErrorCode.isRequoteRequired(null, null));
+
+        transport.enqueue(400, "{\"code\":\"WALLET_VALIDATION\","
+                + "\"message\":\"quote expired: fee changed since quote — re-quote required\"}");
+        LunixiApiException error = assertThrows(LunixiApiException.class, () -> wallet.transfers().initiateW2Iban(
+                map("endUserId", "u1", "sourceWalletAccountId", "a1", "beneficiaryName", "Ada",
+                        "iban", "TR330006100519786457841326", "amount", "50000", "currency", "TRY",
+                        "feeQuoteToken", "signed.quote"), KEY));
+        assertTrue(WalletValues.FeeErrorCode.isRequoteRequired(error.code().orElse(null), error.getMessage()));
+    }
+
+    @Test
+    void cardFeeStatusBulkShortfallAndFeeRefundPurpose() {
+        assertEquals(List.of("NONE", "RESERVED", "CHARGED", "RETURNED"), WalletValues.CardFeeStatus.ALL);
+        assertEquals("CASHOUT_ATM", WalletValues.FeeRefund.movementOf("FEE_REFUND:CASHOUT_ATM").orElseThrow());
+        for (String purpose : new String[] {null, "", "ORDER", "FEE_REFUND:", "FEE_REFUND:x y"}) {
+            assertTrue(WalletValues.FeeRefund.movementOf(purpose).isEmpty(), String.valueOf(purpose));
+        }
+        transport.enqueue(422, "{\"code\":\"WALLET_BULK_INSUFFICIENT_FUNDS\",\"message\":\"short\",\"details\":"
+                + "{\"requiredMinor\":\"150310\",\"availableMinor\":\"150000\",\"shortfallMinor\":\"310\","
+                + "\"amountMinor\":\"150000\",\"feeTotalMinor\":\"300\",\"taxTotalMinor\":\"10\","
+                + "\"currency\":\"TRY\"}}");
+        LunixiApiException error = assertThrows(LunixiApiException.class,
+                () -> wallet.bulkPayouts().approve("b1", true, null));
+        assertEquals("WALLET_BULK_INSUFFICIENT_FUNDS", error.code().orElse(null));
+        @SuppressWarnings("unchecked")
+        Map<String, Object> details = (Map<String, Object>) error.response().get("details");
+        assertEquals("310", details.get("shortfallMinor"));
+        assertEquals(WalletValues.BULK_INSUFFICIENT_FUNDS_DETAIL_FIELDS, List.copyOf(details.keySet()));
     }
 }

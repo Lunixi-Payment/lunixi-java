@@ -96,7 +96,7 @@ public final class WalletRoutes {
     private static final String[] IBAN_REQUIRED = {
         "endUserId", "sourceWalletAccountId", "beneficiaryName", "iban", "amount", "currency"};
     private static final String[] IBAN_INITIATE_OPTIONAL = {
-        "bankCode", "paymentPurpose", "scheduleVersionId", "otpDestination", "otpChannel", "locale"};
+        "bankCode", "paymentPurpose", "scheduleVersionId", "feeQuoteToken", "otpDestination", "otpChannel", "locale"};
 
     static {
         Map<String, Route> routes = new LinkedHashMap<>();
@@ -144,7 +144,12 @@ public final class WalletRoutes {
                 .keyed().withRequired("rows").withOptional("reason"));
 
         routes.put("quoteFees", post("/fees/quote")
-                .withRequired("programId", "operationType", "currency", "amount").withOptional("at"));
+                .withRequired("programId", "operationType", "currency", "amount")
+                // endUserId: fee rules for this customer + a signed feeQuoteToken in the answer.
+                // merchantCode (4 digits), spendRegion, cardEntryMode: card spending (operationType CARD_AUTH)
+                // only; the gateway refuses them otherwise.
+                .withOptional("at", "endUserId", "rail", "recipientType", "merchantEndUserId",
+                        "merchantCode", "spendRegion", "cardEntryMode"));
 
         routes.put("quoteW2W", post("/transfers/w2w/quote")
                 .withRequired("endUserId", "sourceWalletAccountId", "amount", "currency")
@@ -152,7 +157,7 @@ public final class WalletRoutes {
         routes.put("initiateW2W", post("/transfers/w2w").keyed()
                 .withRequired("endUserId", "sourceWalletAccountId", "amount", "currency")
                 .withOptional("destinationWalletNo", "destinationPhone", "paymentPurpose", "scheduleVersionId",
-                        "otpDestination", "otpChannel", "locale"));
+                        "feeQuoteToken", "otpDestination", "otpChannel", "locale"));
         routes.put("completeW2W", complete("/transfers/w2w/:operationId/complete"));
 
         routes.put("quoteW2Iban", post("/transfers/w2iban/quote").withRequired(IBAN_REQUIRED)
