@@ -202,7 +202,7 @@ public final class WalletRoutes {
                 .withOptional("orderRef", "paymentPurpose", "locale", "orderDescription"));
         routes.put("getPayment", get("/payments/:operationId"));
         routes.put("refundPayment", post("/payments/:operationId/refund").keyed()
-                .withOptional("amount", "currency", "orderRef", "reason"));
+                .withOptional("amount", "currency", "orderRef", "reason", "items"));
         routes.put("getBusinessCommission", get("/business-accounts/:businessAccountId/commission"));
 
         routes.put("createQr", post("/qr").keyed().withRequired("qrType", "currency")

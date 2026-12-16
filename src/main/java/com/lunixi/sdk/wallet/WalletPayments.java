@@ -66,13 +66,15 @@ public final class WalletPayments {
     }
 
     /**
-     * Refunds a completed payment in full ({@code POST /wallet/payments/{operationId}/refund}); it becomes
-     * {@code REVERSED}.
+     * Refunds a completed payment in full or in part ({@code POST /wallet/payments/{operationId}/refund}); the
+     * payment becomes {@code REVERSED} with the last refund.
      *
      * @param operationId    the payment
-     * @param request        optional checks {@code amount} (must equal the paid amount), {@code currency},
-     *                       {@code orderRef}, and {@code reason}; may be empty
-     * @param idempotencyKey required; the refund's identity: retry a timeout or 5xx with the same key
+     * @param request        optional {@code amount} (without it and {@code items}: the remaining amount),
+     *                       {@code items} ({@code lineNo}, {@code amount?}, {@code quantity?}: the returned basket
+     *                       lines), {@code reason}; checks {@code currency}, {@code orderRef}; may be empty
+     * @param idempotencyKey required; the refund's identity: retry a timeout or 5xx with the same key; a new key is
+     *                       a new refund
      * @return the refund ({@code data})
      */
     public Map<String, Object> refund(String operationId, Map<String, ?> request, String idempotencyKey) {
