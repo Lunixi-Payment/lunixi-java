@@ -174,7 +174,7 @@ public final class WalletRoutes {
         routes.put("getWithdrawal", get("/withdrawals/:operationId"));
 
         routes.put("listOperations", get("/operations").withQuery(List.of("endUserId", "walletAccountId", "status",
-                "operationType", "destinationWalletAccountId"), PAGE_QUERY.toArray(String[]::new)));
+                "operationType", "destinationWalletAccountId", "participantWalletAccountId"), PAGE_QUERY.toArray(String[]::new)));
         routes.put("getOperation", get("/operations/:operationId"));
         routes.put("getOperationReceipt", get("/operations/:operationId/receipt"));
 

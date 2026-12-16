@@ -21,7 +21,8 @@ public final class WalletOperations {
 
     /**
      * Operations ({@code GET /wallet/operations}). Filters: {@code endUserId}, {@code walletAccountId},
-     * {@code status}, {@code operationType}, {@code destinationWalletAccountId}, {@code limit}, {@code cursor}.
+     * {@code status}, {@code operationType}, {@code destinationWalletAccountId},
+     * {@code participantWalletAccountId} (source OR destination account, one cursor), {@code limit}, {@code cursor}.
      *
      * @param filters the filters
      * @return the page
