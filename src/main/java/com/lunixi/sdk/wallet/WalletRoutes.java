@@ -192,20 +192,21 @@ public final class WalletRoutes {
                 .withRequired("agentId", "creditWalletAccountId", "amount", "currency"));
 
         routes.put("requestPayment", post("/payments/buy").keyed()
-                .withRequired("amount", "currency", "paymentPurpose")
+                .withRequired("amount", "currency", "paymentPurpose", "basketItems")
                 .withOptional("buyerWalletNo", "buyerPhone", "orderRef", "cashierRef", "otpDestination",
-                        "otpChannel", "locale"));
+                        "otpChannel", "locale", "orderDescription"));
         routes.put("approvePayment", post("/payments/:operationId/approve").keyed()
                 .withRequired("buyerEndUserId", "integrityHash", "nonce").withOptional("otpCode",
                         "trustedActionToken"));
-        routes.put("collectByCode", post("/collect").keyed().withRequired("code", "amount", "currency")
-                .withOptional("orderRef", "paymentPurpose", "locale"));
+        routes.put("collectByCode", post("/collect").keyed().withRequired("code", "amount", "currency", "basketItems")
+                .withOptional("orderRef", "paymentPurpose", "locale", "orderDescription"));
         routes.put("getPayment", get("/payments/:operationId"));
         routes.put("getBusinessCommission", get("/business-accounts/:businessAccountId/commission"));
 
         routes.put("createQr", post("/qr").keyed().withRequired("qrType", "currency")
+                // basketItems / orderDescription: MERCHANT_DYNAMIC only, where basketItems is required.
                 .withOptional("targetEndUserId", "targetExternalCustomerId", "programId", "amount",
-                        "expiresInSeconds", "metadata"));
+                        "expiresInSeconds", "metadata", "basketItems", "orderDescription"));
         routes.put("listQr", get("/qr").withQuery(List.of("programId", "qrType", "status", "targetEndUserId"),
                 PAGE_QUERY.toArray(String[]::new)));
         routes.put("getQr", get("/qr/:qrId"));

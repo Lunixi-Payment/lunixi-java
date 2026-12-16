@@ -26,7 +26,9 @@ public final class WalletQr {
      *
      * @param request        {@code qrType} ({@link WalletValues.QrType}), {@code currency}; optional
      *                       {@code targetEndUserId}, {@code targetExternalCustomerId}, {@code programId},
-     *                       {@code amount}, {@code expiresInSeconds}, {@code metadata}
+     *                       {@code amount}, {@code expiresInSeconds}, {@code metadata}; a {@code MERCHANT_DYNAMIC}
+     *                       code requires {@code basketItems} (and takes {@code orderDescription}), the other types
+     *                       refuse a basket
      * @param idempotencyKey required
      * @return the QR code ({@code data})
      */

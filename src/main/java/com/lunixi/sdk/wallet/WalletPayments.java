@@ -20,9 +20,10 @@ public final class WalletPayments {
      * Asks the buyer (by wallet number or phone) to pay ({@code POST /wallet/payments/buy}); approve with
      * {@link #approve}.
      *
-     * @param request        {@code amount}, {@code currency}, {@code paymentPurpose}; optional {@code buyerWalletNo},
-     *                       {@code buyerPhone}, {@code orderRef}, {@code cashierRef}, {@code otpDestination},
-     *                       {@code otpChannel}, {@code locale}
+     * @param request        {@code amount}, {@code currency}, {@code paymentPurpose}, {@code basketItems} (1-200 items,
+     *                       {@link WalletValues.BasketItemFields}; the prices add up to {@code amount}); optional
+     *                       {@code buyerWalletNo}, {@code buyerPhone}, {@code orderRef}, {@code cashierRef},
+     *                       {@code otpDestination}, {@code otpChannel}, {@code locale}, {@code orderDescription}
      * @param idempotencyKey required
      * @return the payment ({@code data})
      */
@@ -47,8 +48,8 @@ public final class WalletPayments {
     /**
      * Collects with the payment code the buyer shows ({@code POST /wallet/collect}).
      *
-     * @param request        {@code code}, {@code amount}, {@code currency}; optional {@code orderRef},
-     *                       {@code paymentPurpose}, {@code locale}
+     * @param request        {@code code}, {@code amount}, {@code currency}, {@code basketItems}; optional
+     *                       {@code orderRef}, {@code paymentPurpose}, {@code locale}, {@code orderDescription}
      * @param idempotencyKey required
      * @return the payment ({@code data})
      */
@@ -56,7 +57,10 @@ public final class WalletPayments {
         return Envelope.data(invoker.call("collectByCode", Map.of(), null, request, idempotencyKey));
     }
 
-    /** @return {@code {operation, history}} ({@code GET /wallet/payments/{operationId}}) */
+    /**
+     * @return {@code {operation, history}} ({@code GET /wallet/payments/{operationId}}); {@code operation} carries the
+     *         basket ({@link WalletValues.BasketItemFields#DETAIL_FIELDS})
+     */
     public Map<String, Object> get(String operationId) {
         return Envelope.data(invoker.call("getPayment", WalletInvoker.path("operationId", operationId)));
     }

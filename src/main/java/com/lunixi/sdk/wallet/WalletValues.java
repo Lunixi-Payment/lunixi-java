@@ -499,6 +499,66 @@ public final class WalletValues {
         }
     }
 
+    /** {@code unit} of a basket item (how {@code quantity} is counted); the gateway default is {@code PIECE}. */
+    public static final class BasketUnit {
+        public static final String PIECE = "PIECE";
+        public static final String KG = "KG";
+        public static final String G = "G";
+        public static final String L = "L";
+        public static final String ML = "ML";
+        public static final String M = "M";
+        public static final String HOUR = "HOUR";
+        public static final String DAY = "DAY";
+        public static final String MONTH = "MONTH";
+        public static final String SERVICE = "SERVICE";
+        public static final List<String> ALL = List.of(PIECE, KG, G, L, ML, M, HOUR, DAY, MONTH, SERVICE);
+
+        private BasketUnit() {
+        }
+    }
+
+    /** 400 basket errors of the wallet payment, collect and QR routes; nothing is booked. */
+    public static final class BasketErrorCode {
+        /** {@code basketItems} is missing (payment request, collect, merchant dynamic QR). */
+        public static final String REQUIRED = "WALLET_BASKET_REQUIRED";
+        /** An item or {@code orderDescription} is not valid, or a basket was sent where none is taken. */
+        public static final String INVALID = "WALLET_BASKET_INVALID";
+        /** The item prices do not add up to {@code amount}. */
+        public static final String TOTAL_MISMATCH = "WALLET_BASKET_TOTAL_MISMATCH";
+        /** More than 200 items, or a basket larger than 128 KB. */
+        public static final String TOO_LARGE = "WALLET_BASKET_TOO_LARGE";
+
+        private BasketErrorCode() {
+        }
+    }
+
+    /**
+     * A basket item: the card basket item fields plus the optional wallet fields. {@code price} is the line total in
+     * minor units and the prices add up to {@code amount}; with {@code unitPrice}, {@code price} =
+     * {@code unitPrice} x {@code quantity} - {@code discountAmount}.
+     */
+    public static final class BasketItemFields {
+        public static final List<String> REQUIRED = List.of("id", "name", "price", "category1", "itemType");
+        public static final List<String> OPTIONAL = List.of("category2", "productCategory", "quantity", "unit",
+                "unitPrice", "discountAmount", "vatRate", "vatAmount", "sku", "barcode", "description", "imageUrl",
+                "productUrl");
+        /** Item fields that carry a minor-unit amount string ({@code "0"} allowed). */
+        public static final List<String> AMOUNT_FIELDS = List.of("price", "unitPrice", "discountAmount",
+                "vatAmount");
+        /** Basket fields of a payment / operation detail ({@code operation}); all null without a basket. */
+        public static final List<String> DETAIL_FIELDS = List.of("basketItems", "orderDescription",
+                "basketItemCount", "basketDigest");
+        public static final int MAX_ITEMS = 200;
+        public static final int ORDER_DESCRIPTION_MAX = 140;
+        /** {@code quantity}: a decimal string with at most 3 fraction digits, greater than 0. */
+        public static final String QUANTITY_PATTERN = "^(0|[1-9][0-9]{0,6})(\\.[0-9]{1,3})?$";
+        /** {@code vatRate}: a percentage string between 0 and 100, at most 2 fraction digits. */
+        public static final String VAT_RATE_PATTERN = "^(0|[1-9][0-9]?|100)(\\.[0-9]{1,2})?$";
+
+        private BasketItemFields() {
+        }
+    }
+
     /**
      * {@code details} of 422 {@code WALLET_BULK_INSUFFICIENT_FUNDS} ({@code LunixiApiException#response()}):
      * minor-unit amounts in the batch currency; {@code requiredMinor} = amounts + fees + taxes,
