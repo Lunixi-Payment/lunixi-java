@@ -65,6 +65,21 @@ public final class WalletPayments {
         return Envelope.data(invoker.call("getPayment", WalletInvoker.path("operationId", operationId)));
     }
 
+    /**
+     * Refunds a completed payment in full ({@code POST /wallet/payments/{operationId}/refund}); it becomes
+     * {@code REVERSED}.
+     *
+     * @param operationId    the payment
+     * @param request        optional checks {@code amount} (must equal the paid amount), {@code currency},
+     *                       {@code orderRef}, and {@code reason}; may be empty
+     * @param idempotencyKey required; the refund's identity: retry a timeout or 5xx with the same key
+     * @return the refund ({@code data})
+     */
+    public Map<String, Object> refund(String operationId, Map<String, ?> request, String idempotencyKey) {
+        return Envelope.data(invoker.call("refundPayment", WalletInvoker.path("operationId", operationId), null,
+                request == null ? Map.of() : request, idempotencyKey));
+    }
+
     /** @return the business account's commission ({@code GET /wallet/business-accounts/{id}/commission}) */
     public Map<String, Object> getCommission(String businessAccountId) {
         return Envelope.data(invoker.call("getBusinessCommission",
