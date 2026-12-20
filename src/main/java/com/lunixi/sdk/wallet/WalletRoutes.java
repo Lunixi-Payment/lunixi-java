@@ -88,7 +88,7 @@ public final class WalletRoutes {
     /** Every route by name, in the Node table's order. */
     public static final Map<String, Route> ROUTES;
 
-    /** The {@code requiredQuery} / {@code rules} of the routes that have them (the customer session routes). */
+    /** The {@code requiredQuery} / {@code rules} of the routes that have them. */
     public static final Map<String, WalletRouteChecks> CHECKS;
 
     private static final List<String> PAGE_QUERY = List.of("limit", "cursor");
@@ -109,7 +109,7 @@ public final class WalletRoutes {
         routes.put("createEndUser", post("/end-users").keyed()
                 .withRequired("programId", "accountType", "phone")
                 .withOptional("externalCustomerId", "kycRef", "kycLevelCache", "displayName", "corporateAccountId",
-                        "defaultCurrency", "customerContact"));
+                        "defaultCurrency", "customerContact", "referralCode", "deviceRef"));
         routes.put("listEndUsers", get("/end-users").withQuery(List.of("programId", "accountType", "status",
                 "corporateAccountId", "merchantCategoryState"), PAGE_QUERY.toArray(String[]::new)));
         routes.put("getEndUserByExternalId", get("/end-users/by-external/:externalCustomerId")
@@ -228,6 +228,143 @@ public final class WalletRoutes {
         routes.put("processBulkPayout", post("/bulk-payouts/:batchId/process"));
         routes.put("retryFailedBulkPayout", post("/bulk-payouts/:batchId/retry-failed"));
 
+        // Event rewards (reads and event reports).
+        routes.put("listRewardEventTypes", get("/reward-event-types").withQuery("programId"));
+        routes.put("submitRewardEvent", post("/reward-events")
+                .withRequired("programId", "eventTypeCode", "eventId", "endUserId", "occurredAt")
+                .withOptional("attributes", "triggeringOperationId", "deviceRef", "attestation"));
+        routes.put("dryRunRewardEvent", post("/reward-events/dry-run")
+                .withRequired("programId", "eventTypeCode", "eventId", "endUserId", "occurredAt")
+                .withOptional("attributes", "triggeringOperationId", "deviceRef", "attestation"));
+        routes.put("attestRewardEvent", post("/reward-events/:rewardEventId/attestation")
+                .withRequired("attestation"));
+        routes.put("listRewardEvents", get("/reward-events")
+                .withQuery("programId", "endUserId", "status", "eventTypeCode", "limit"));
+        routes.put("getRewardEvent", get("/reward-events/:rewardEventId"));
+        routes.put("cancelRewardEvent", post("/reward-events/:rewardEventId/cancel").withOptional("reason"));
+        routes.put("listRewardAwards", get("/reward-awards")
+                .withQuery("campaignId", "status", "endUserId", "beneficiaryRole", "limit"));
+        routes.put("listRewardGrants", get("/reward-grants")
+                .withQuery("campaignId", "endUserId", "status", "sourceKind", "limit"));
+        routes.put("exportRewardGrants", get("/reward-grants/export")
+                .withQuery("from", "to", "campaignId", "limit", "cursor"));
+        routes.put("getEarnOpportunities", get("/end-users/:endUserId/earn-opportunities")
+                .withQuery("programId", "language"));
+
+        // Promo credit, granted from a campaign budget.
+        routes.put("grantPromoCredit", post("/promo-credits")
+                .keyed()
+                .withRequired("programId", "campaignId", "endUserId", "amountMinor", "reasonCode", "externalRef")
+                .withOptional("reasonText"));
+        routes.put("listPromoCredits", get("/promo-credits").withQuery("campaignId", "endUserId", "status", "limit"));
+        routes.put("reversePromoCredit", post("/promo-credits/:promoCreditId/reverse").withOptional("reason"));
+
+        // Referrals (invite and earn).
+        routes.put("getOrCreateReferralCode", post("/end-users/:endUserId/referral-code"));
+        routes.put("setCustomReferralCode", route("PUT", "/end-users/:endUserId/referral-code")
+                .withRequired("referralCode")
+                .withOptional("campaignId"));
+        routes.put("getEndUserReferral", get("/end-users/:endUserId/referral").withQuery("language"));
+        routes.put("createReferralInvite", post("/end-users/:endUserId/referral-invites").withRequired("phone"));
+        routes.put("listReferralInvites", get("/end-users/:endUserId/referral-invites").withQuery("limit"));
+        routes.put("validateReferralCode", get("/referral-codes/:code").withQuery("programId", "language"));
+        routes.put("attachReferral", post("/referrals/attach")
+                .withRequired("refereeEndUserId")
+                .withOptional("referralCode", "referrerEndUserId", "deviceRef"));
+        routes.put("getReferralFunnel", get("/referrals/funnel").withQuery("programId", "campaignId", "from", "to"));
+        routes.put("listTopReferrers", get("/referrals/top-referrers")
+                .withQuery("programId", "campaignId", "from", "to", "limit"));
+        routes.put("listReferrals", get("/referrals")
+                .withQuery("programId", "campaignId", "status", "reason", "referrerEndUserId", "refereeEndUserId",
+                        "from", "to", "cursor", "limit"));
+        routes.put("getReferral", get("/referrals/:referralId"));
+
+        // Coupons.
+        routes.put("redeemCoupon", post("/coupons/redeem")
+                .keyed()
+                .withRequired("programId", "endUserId")
+                .withOptional("couponCode", "qrPayload", "channel", "requestRef"));
+        routes.put("listEndUserCoupons", get("/end-users/:endUserId/coupons").withQuery("programId", "language"));
+        routes.put("createCouponCode", post("/campaigns/:campaignId/coupon-codes")
+                .withRequired("code")
+                .withOptional("maxRedemptions", "validFrom", "validUntil"));
+        routes.put("generateCouponCodes", post("/campaigns/:campaignId/coupon-codes/generate")
+                .keyed()
+                .withRequired("count")
+                .withOptional("length", "prefix", "validFrom", "validUntil"));
+        routes.put("listCouponCodes", get("/campaigns/:campaignId/coupon-codes")
+                .withQuery("status", "batchId", "beforeId", "limit"));
+        routes.put("setCouponCodeStatus", post("/coupon-codes/:couponCodeId/status").withRequired("status"));
+        routes.put("getCouponCodeQr", get("/coupon-codes/:couponCodeId/qr"));
+        routes.put("listCouponRedemptions", get("/coupon-redemptions")
+                .withQuery("campaignId", "endUserId", "status", "limit"));
+
+        // Quests.
+        routes.put("listEndUserQuests", get("/end-users/:endUserId/quests").withQuery("programId", "language"));
+        routes.put("listQuestProgress", get("/quest-progress")
+                .withQuery("campaignId", "endUserId", "status", "limit"));
+
+        // Leaderboards.
+        routes.put("getLeaderboard", get("/leaderboards/:campaignId").withQuery("periodId", "endUserId"));
+        routes.put("listLeaderboardPeriods", get("/campaigns/:campaignId/leaderboard-periods").withQuery("limit"));
+        routes.put("listLeaderboardStandings", get("/leaderboard-periods/:periodId/standings")
+                .withQuery("afterRank", "limit"));
+
+        // Campaigns through the API (permission wallet:campaign:api). Approval stays in the panel (four eyes);
+        // a business-funded budget is confirmed with the business's one-time code.
+        routes.put("listCampaignTemplates", get("/campaign-templates"));
+        routes.put("createCampaignFromTemplate", post("/campaign-templates/campaigns")
+                .withRequired("templateKey", "programId", "name", "asset", "rewardQuantity")
+                .withOptional("eventTypeCode", "minAmountMinor", "rewardType", "rewardOptions", "payerType",
+                        "payerAccountRef", "totalBudgetMinor", "startsAt", "endsAt", "displayMetadata",
+                        "refereeRewardQuantity", "bonusQuantity", "tierEveryN"));
+        routes.put("listCampaigns", get("/campaigns").withQuery("programId", "kind"));
+        routes.put("createCampaign", post("/campaigns")
+                .withRequired("programId", "name", "asset")
+                .withOptional("payerType", "payerAccountRef", "accrualTiming", "accrualDelayDays", "startsAt",
+                        "endsAt", "stackable", "priority", "exclusiveGroup", "perOperationCapMinor",
+                        "minTransactionAmountMinor", "totalBudgetMinor", "perUserCapMinor", "displayMetadata",
+                        "ruleSet", "calculatorType", "calculatorParams", "kind", "rewardForm", "rewardTransferable",
+                        "rewardExpiryDays", "rewardConfig", "rewardLimits", "reviewTimeoutHours",
+                        "reviewTimeoutAction", "budgetAlertPercent", "paidRewardOnReversal", "rewardType",
+                        "rewardOptions", "variants"));
+        routes.put("getCampaign", get("/campaigns/:campaignId"));
+        routes.put("copyCampaign", post("/campaigns/:campaignId/copy").withOptional("name", "startsAt", "endsAt"));
+        routes.put("createCampaignVersion", post("/campaigns/:campaignId/versions")
+                .withOptional("ruleSet", "calculatorType", "calculatorParams", "rewardConfig"));
+        routes.put("updateCampaignVersion", route("PATCH", "/campaign-versions/:versionId")
+                .withOptional("ruleSet", "calculatorType", "calculatorParams", "rewardConfig"));
+        routes.put("submitCampaignVersion", post("/campaign-versions/:versionId/submit"));
+        routes.put("setCampaignStatus", post("/campaigns/:campaignId/status").withRequired("targetStatus"));
+        routes.put("updateCampaignDisplay", route("PUT", "/campaigns/:campaignId/display")
+                .withRequired("displayMetadata"));
+        routes.put("updateCampaignEngagementSettings", route("PUT", "/campaigns/:campaignId/engagement-settings")
+                .withOptional("rewardType", "rewardOptions", "variants"));
+        routes.put("requestSponsorActivation", post("/campaign-versions/:versionId/sponsor-activation"));
+        routes.put("resendSponsorCode", post("/sponsor-requests/:requestId/resend"));
+        routes.put("confirmSponsorCode", post("/sponsor-requests/:requestId/confirm").withRequired("code"));
+        routes.put("cancelSponsorRequest", post("/sponsor-requests/:requestId/cancel"));
+        routes.put("getSponsorBudget", get("/campaigns/:campaignId/sponsor-budget"));
+        routes.put("increaseSponsorBudget", post("/campaigns/:campaignId/sponsor-budget/increase")
+                .withRequired("newTotalBudgetMinor"));
+        routes.put("decreaseSponsorBudget", post("/campaigns/:campaignId/sponsor-budget/decrease")
+                .withRequired("newTotalBudgetMinor"));
+        routes.put("getCampaignEngagementReport", get("/campaigns/:campaignId/engagement-report")
+                .withQuery("from", "to"));
+
+        // Top-up by open banking / request-to-pay / shopping loan (method); the loan steps follow the operation
+        // the method top-up returned.
+        routes.put("startMethodTopup", post("/topups/method")
+                .keyed()
+                .withRequired("method", "creditWalletAccountId", "amount", "currency")
+                .withOptional("returnUrl", "bankCode", "iban", "accountHolderName", "buyer", "billingAddress",
+                        "shippingAddress"));
+        routes.put("startLoanTopupVerification", post("/topups/:operationId/loan/verification")
+                .withRequired("identityNumber", "birthDate", "phone"));
+        routes.put("getLoanTopupOffers", post("/topups/:operationId/loan/offers")
+                .withRequired("verificationId", "code"));
+        routes.put("startLoanTopupOffer", post("/topups/:operationId/loan/start").keyed().withRequired("offerId"));
+
         // Merchant-vouched customer session (permission wallet:customer-session:create). No end-user id, identity
         // id, tenant, channel or shop name in the body (400).
         routes.put("startCustomerSession", post("/customer-sessions").keyed()
@@ -254,6 +391,11 @@ public final class WalletRoutes {
         checks.put("refreshCustomerSession", session);
         checks.put("revokeCustomerSession",
                 session.withRequiredQuery("programId", "externalCustomerId", "clientInstanceId"));
+        checks.put("getEarnOpportunities", WalletRouteChecks.NONE.withRequiredQuery("programId"));
+        checks.put("validateReferralCode", WalletRouteChecks.NONE.withRequiredQuery("programId"));
+        checks.put("listTopReferrers", WalletRouteChecks.NONE.withRequiredQuery("programId"));
+        checks.put("listEndUserCoupons", WalletRouteChecks.NONE.withRequiredQuery("programId"));
+        checks.put("listEndUserQuests", WalletRouteChecks.NONE.withRequiredQuery("programId"));
         CHECKS = Collections.unmodifiableMap(checks);
     }
 

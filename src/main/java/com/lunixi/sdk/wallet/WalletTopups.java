@@ -56,4 +56,56 @@ public final class WalletTopups {
     public Map<String, Object> agent(Map<String, ?> request, String idempotencyKey) {
         return Envelope.data(invoker.call("agentTopup", Map.of(), null, request, idempotencyKey));
     }
+
+    /**
+     * Starts a top-up by open banking, request-to-pay or shopping loan (method)
+     * ({@code POST /wallet/topups/method}).
+     *
+     * @param request {@code method}, {@code creditWalletAccountId}, {@code amount}, {@code currency}; optional
+     *     {@code returnUrl}, {@code bankCode}, {@code iban}, {@code accountHolderName}, {@code buyer},
+     *     {@code billingAddress}, {@code shippingAddress}
+     * @param idempotencyKey required
+     * @return the answer ({@code data})
+     */
+    public Map<String, Object> startMethod(Map<String, ?> request, String idempotencyKey) {
+        return Envelope.data(invoker.call("startMethodTopup", Map.of(), null, request, idempotencyKey));
+    }
+
+    /**
+     * Shopping-loan top-up: starts the customer's verification (a code is sent)
+     * ({@code POST /wallet/topups/:operationId/loan/verification}).
+     *
+     * @param operationId the operation id
+     * @param request {@code identityNumber}, {@code birthDate}, {@code phone}
+     * @return the answer ({@code data})
+     */
+    public Map<String, Object> startLoanVerification(String operationId, Map<String, ?> request) {
+        return Envelope.data(invoker.call("startLoanTopupVerification",
+                WalletInvoker.path("operationId", operationId), null, request, null));
+    }
+
+    /**
+     * Shopping-loan top-up: the loan offers after the code ({@code POST /wallet/topups/:operationId/loan/offers}).
+     *
+     * @param operationId the operation id
+     * @param request {@code verificationId}, {@code code}
+     * @return the answer ({@code data})
+     */
+    public Map<String, Object> getLoanOffers(String operationId, Map<String, ?> request) {
+        return Envelope.data(invoker.call("getLoanTopupOffers",
+                WalletInvoker.path("operationId", operationId), null, request, null));
+    }
+
+    /**
+     * Shopping-loan top-up: starts the chosen offer ({@code POST /wallet/topups/:operationId/loan/start}).
+     *
+     * @param operationId the operation id
+     * @param request {@code offerId}
+     * @param idempotencyKey required
+     * @return the answer ({@code data})
+     */
+    public Map<String, Object> startLoan(String operationId, Map<String, ?> request, String idempotencyKey) {
+        return Envelope.data(invoker.call("startLoanTopupOffer",
+                WalletInvoker.path("operationId", operationId), null, request, idempotencyKey));
+    }
 }

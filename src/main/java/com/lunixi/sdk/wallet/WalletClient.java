@@ -46,6 +46,13 @@ public final class WalletClient {
     private final WalletPayments payments;
     private final WalletQr qr;
     private final WalletBulkPayouts bulkPayouts;
+    private final WalletRewards rewards;
+    private final WalletPromoCredits promoCredits;
+    private final WalletReferrals referrals;
+    private final WalletCoupons coupons;
+    private final WalletQuests quests;
+    private final WalletLeaderboards leaderboards;
+    private final WalletCampaigns campaigns;
     private final WalletCustomerSessions customerSessions;
     private final ApiClient api;
     private final WalletCustomerTokens customerTokens;
@@ -69,6 +76,13 @@ public final class WalletClient {
         this.payments = new WalletPayments(invoker);
         this.qr = new WalletQr(invoker);
         this.bulkPayouts = new WalletBulkPayouts(invoker);
+        this.rewards = new WalletRewards(invoker);
+        this.promoCredits = new WalletPromoCredits(invoker);
+        this.referrals = new WalletReferrals(invoker);
+        this.coupons = new WalletCoupons(invoker);
+        this.quests = new WalletQuests(invoker);
+        this.leaderboards = new WalletLeaderboards(invoker);
+        this.campaigns = new WalletCampaigns(invoker);
         this.customerSessions = new WalletCustomerSessions(invoker);
         // One refresher per client: the single-flight lock is per customer across every portal client this
         // LunixiClient hands out.
@@ -148,6 +162,41 @@ public final class WalletClient {
     /** @return bulk payouts */
     public WalletBulkPayouts bulkPayouts() {
         return bulkPayouts;
+    }
+
+    /** @return event rewards */
+    public WalletRewards rewards() {
+        return rewards;
+    }
+
+    /** @return promo credit */
+    public WalletPromoCredits promoCredits() {
+        return promoCredits;
+    }
+
+    /** @return referrals (invite and earn) */
+    public WalletReferrals referrals() {
+        return referrals;
+    }
+
+    /** @return coupons */
+    public WalletCoupons coupons() {
+        return coupons;
+    }
+
+    /** @return quests */
+    public WalletQuests quests() {
+        return quests;
+    }
+
+    /** @return leaderboards */
+    public WalletLeaderboards leaderboards() {
+        return leaderboards;
+    }
+
+    /** @return campaigns through the API (permission wallet:campaign:api) */
+    public WalletCampaigns campaigns() {
+        return campaigns;
     }
 
     /** @return the merchant-vouched customer session (start, resend, complete, refresh, revoke) */
