@@ -256,7 +256,7 @@ public final class WalletRoutes {
         routes.put("exportRewardGrants", get("/reward-grants/export")
                 .withQuery("from", "to", "campaignId", "limit", "cursor"));
         routes.put("getEarnOpportunities", get("/end-users/:endUserId/earn-opportunities")
-                .withQuery("programId", "language"));
+                .withQuery("programId", "language", "merchantId"));
         routes.put("listEndUserRewardHistory", get("/end-users/:endUserId/reward-history")
                 .withQuery("language", "limit", "cursor", "kinds"));
 
@@ -353,7 +353,7 @@ public final class WalletRoutes {
                 .withOptional("eventTypeCode", "minAmountMinor", "rewardType", "rewardOptions", "payerType",
                         "payerAccountRef", "totalBudgetMinor", "startsAt", "endsAt", "displayMetadata",
                         "refereeRewardQuantity", "bonusQuantity", "tierEveryN"));
-        routes.put("listCampaigns", get("/campaigns").withQuery("programId", "kind"));
+        routes.put("listCampaigns", get("/campaigns").withQuery("programId", "kind", "merchantId"));
         routes.put("createCampaign", post("/campaigns")
                 .withRequired("programId", "name", "asset")
                 .withOptional("payerType", "payerAccountRef", "accrualTiming", "accrualDelayDays", "startsAt",
@@ -362,7 +362,7 @@ public final class WalletRoutes {
                         "ruleSet", "calculatorType", "calculatorParams", "kind", "rewardForm", "rewardTransferable",
                         "rewardExpiryDays", "rewardConfig", "rewardLimits", "reviewTimeoutHours",
                         "reviewTimeoutAction", "budgetAlertPercent", "paidRewardOnReversal", "rewardType",
-                        "rewardOptions", "variants"));
+                        "rewardOptions", "variants", "ownerMerchantId"));
         routes.put("getCampaign", get("/campaigns/:campaignId"));
         routes.put("copyCampaign", post("/campaigns/:campaignId/copy").withOptional("name", "startsAt", "endsAt"));
         routes.put("createCampaignVersion", post("/campaigns/:campaignId/versions")
