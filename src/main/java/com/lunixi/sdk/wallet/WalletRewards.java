@@ -19,7 +19,8 @@ public final class WalletRewards {
     /**
      * Reward event types defined for your program ({@code GET /wallet/reward-event-types}).
      *
-     * @param filters {@code programId}
+     * @param filters {@code programId}, {@code status} ({@code ACTIVE}, {@code DISABLED}, {@code ARCHIVED}; all when
+     *     omitted)
      * @return the page
      */
     public WalletPage listEventTypes(Map<String, ?> filters) {
@@ -158,6 +159,24 @@ public final class WalletRewards {
     }
 
     /**
+     * The unified reward ledger: every reward type (cashback, event, referral, promo credit, coupon, quest,
+     * leaderboard, badge) in one stream, oldest first, as rows and nextCursor; amounts are minor-unit strings.
+     * Permission {@code wallet:report:read} ({@code GET /wallet/reward-ledger/export}).
+     *
+     * @param filters {@code from}, {@code to} (window at most 366 days), {@code campaignId}, {@code endUserId},
+     *     {@code types} (comma-separated, e.g. {@code CASHBACK,BADGE}), {@code limit} (1-1000), {@code cursor}
+     * @return the answer ({@code data})
+     */
+    public Map<String, Object> exportLedger(Map<String, ?> filters) {
+        return Envelope.data(invoker.call("exportRewardLedger", Map.of(), filters, null, null));
+    }
+
+    /** @return the answer without filters */
+    public Map<String, Object> exportLedger() {
+        return exportLedger(Map.of());
+    }
+
+    /**
      * What the end user can earn now (campaigns open to them)
      * ({@code GET /wallet/end-users/:endUserId/earn-opportunities}).
      *
@@ -168,5 +187,26 @@ public final class WalletRewards {
     public Map<String, Object> getEarnOpportunities(String endUserId, Map<String, ?> filters) {
         return Envelope.data(invoker.call("getEarnOpportunities",
                 WalletInvoker.path("endUserId", endUserId), filters, null, null));
+    }
+
+    /**
+     * The end user's reward movements (cashback, event reward, referral, promo credit, coupon, quest, leaderboard),
+     * newest first ({@code GET /wallet/end-users/:endUserId/reward-history}). Items carry {@code rewardKind},
+     * {@code amountMinor}, {@code asset}, {@code status}, {@code campaignId}, {@code campaignName}, {@code title},
+     * {@code description}. Permission {@code wallet:enduser:read}.
+     *
+     * @param endUserId the end user id
+     * @param filters {@code language}, {@code limit} (1-100), {@code cursor}, {@code kinds} (comma-separated, e.g.
+     *     {@code CASHBACK,EVENT,REFERRAL}; at most 10)
+     * @return the page
+     */
+    public WalletPage listHistory(String endUserId, Map<String, ?> filters) {
+        return new WalletPage(invoker.call("listEndUserRewardHistory",
+                WalletInvoker.path("endUserId", endUserId), filters, null, null));
+    }
+
+    /** Same as {@link #listHistory(String, Map)} without filters. */
+    public WalletPage listHistory(String endUserId) {
+        return listHistory(endUserId, Map.of());
     }
 }

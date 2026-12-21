@@ -40,6 +40,7 @@ public final class WalletReferrals {
 
     /**
      * The end user's referral summary (code, invites, rewards) ({@code GET /wallet/end-users/:endUserId/referral}).
+     * {@code rewardAvailable}: the referral campaign is live and its budget is not used up.
      *
      * @param endUserId the end user id
      * @param filters {@code language}
@@ -57,9 +58,13 @@ public final class WalletReferrals {
 
     /**
      * Invites a phone number on behalf of the end user ({@code POST /wallet/end-users/:endUserId/referral-invites}).
+     * With {@code sendSms} true Lunixi sends the invite SMS with the SMS provider your business set up in the panel
+     * (none: 422, no invite recorded). The answer carries {@code invite} and {@code smsStatus} ({@code null} without
+     * {@code sendSms}, else {@code QUEUED}; the outcome arrives as {@code wallet.referral.invite_sms_sent} /
+     * {@code wallet.referral.invite_sms_failed}).
      *
      * @param endUserId the end user id
-     * @param request {@code phone}
+     * @param request {@code phone}; optional {@code sendSms} (boolean), {@code language} (of the SMS text)
      * @return the answer ({@code data})
      */
     public Map<String, Object> createInvite(String endUserId, Map<String, ?> request) {

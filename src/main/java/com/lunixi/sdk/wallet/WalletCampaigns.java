@@ -158,6 +158,19 @@ public final class WalletCampaigns {
     }
 
     /**
+     * Resumes a paused campaign on its approved version, PAUSED to ACTIVE
+     * ({@code POST /wallet/campaigns/:campaignId/resume}); not a new go-live, which stays four-eyes. Refused when the
+     * end date has passed (409 {@code WALLET_CAMPAIGN_ENDS_AT_PASSED}) or the budget is used up (409
+     * {@code WALLET_CAMPAIGN_BUDGET_EXHAUSTED}).
+     *
+     * @param campaignId the campaign id
+     * @return the answer ({@code data})
+     */
+    public Map<String, Object> resume(String campaignId) {
+        return Envelope.data(invoker.call("resumeCampaign", WalletInvoker.path("campaignId", campaignId)));
+    }
+
+    /**
      * Replaces what the customer sees (displayMetadata) ({@code PUT /wallet/campaigns/:campaignId/display}).
      *
      * @param campaignId the campaign id
@@ -185,6 +198,21 @@ public final class WalletCampaigns {
     /** Same as {@link #updateEngagementSettings(String, Map)} with no fields. */
     public Map<String, Object> updateEngagementSettings(String campaignId) {
         return updateEngagementSettings(campaignId, Map.of());
+    }
+
+    /**
+     * Turns payment-time use of a coupon campaign's coupons on or off, also on a live campaign
+     * ({@code PUT /wallet/campaigns/:campaignId/coupon-payment}). Turning it on needs a cash reward and a named payer
+     * account. The answer carries {@code campaign} and {@code couponPayment}.
+     *
+     * @param campaignId the campaign id
+     * @param request {@code usableAtPayment} (boolean); optional {@code minPaymentAmountMinor} (positive integer
+     *     string, only when on; omitted = no minimum)
+     * @return the answer ({@code data})
+     */
+    public Map<String, Object> updateCouponPaymentSettings(String campaignId, Map<String, ?> request) {
+        return Envelope.data(invoker.call("updateCampaignCouponPaymentSettings",
+                WalletInvoker.path("campaignId", campaignId), null, request, null));
     }
 
     /**
@@ -283,5 +311,87 @@ public final class WalletCampaigns {
     /** @return the answer without filters */
     public Map<String, Object> getEngagementReport(String campaignId) {
         return getEngagementReport(campaignId, Map.of());
+    }
+
+    /**
+     * Requests a new total budget for a live campaign you fund yourself (not business-funded); another authorised
+     * person approves it in the panel ({@code POST /wallet/campaigns/:campaignId/budget-changes}).
+     *
+     * @param campaignId the campaign id
+     * @param request {@code newBudgetMinor} (positive integer string, not below spent + reserved), {@code reason}
+     *                (3-400 characters)
+     * @return the answer ({@code data}: {@code change})
+     */
+    public Map<String, Object> requestBudgetChange(String campaignId, Map<String, ?> request) {
+        return Envelope.data(invoker.call("requestCampaignBudgetChange",
+                WalletInvoker.path("campaignId", campaignId), null, request, null));
+    }
+
+    /**
+     * Budget change requests of a campaign and their decisions, newest first
+     * ({@code GET /wallet/campaigns/:campaignId/budget-changes}).
+     *
+     * @param campaignId the campaign id
+     * @param filters {@code status} (PENDING, APPLIED, REJECTED, CANCELLED), {@code limit} (1-100, default 20)
+     * @return the answer ({@code data}: {@code changes})
+     */
+    public Map<String, Object> listBudgetChanges(String campaignId, Map<String, ?> filters) {
+        return Envelope.data(invoker.call("listCampaignBudgetChanges",
+                WalletInvoker.path("campaignId", campaignId), filters, null, null));
+    }
+
+    /** @return the budget changes without filters */
+    public Map<String, Object> listBudgetChanges(String campaignId) {
+        return listBudgetChanges(campaignId, Map.of());
+    }
+
+    /**
+     * The campaign announcement ({@code GET /wallet/campaigns/:campaignId/announcement}).
+     *
+     * @param campaignId the campaign id
+     * @return the answer ({@code data}: {@code announcement}, null without one, and {@code editable})
+     */
+    public Map<String, Object> getAnnouncement(String campaignId) {
+        return Envelope.data(invoker.call("getCampaignAnnouncement", WalletInvoker.path("campaignId", campaignId)));
+    }
+
+    /**
+     * Saves the announcement sent once when the campaign first goes live; only before that
+     * ({@code PUT /wallet/campaigns/:campaignId/announcement}).
+     *
+     * @param campaignId the campaign id
+     * @param request {@code channels} (1-3 of IN_APP, EMAIL, SMS), {@code audience} (CAMPAIGN_ELIGIBLE or SEGMENT),
+     *                {@code segmentId} (required with SEGMENT), {@code title} (1-160, one line), {@code body}
+     *                (1-4000; at most 320 with SMS), optional {@code sendAt} (ISO 8601 with a time zone; sent at
+     *                the later of first go-live and sendAt)
+     * @return the answer ({@code data})
+     */
+    public Map<String, Object> setAnnouncement(String campaignId, Map<String, ?> request) {
+        return Envelope.data(invoker.call("setCampaignAnnouncement",
+                WalletInvoker.path("campaignId", campaignId), null, request, null));
+    }
+
+    /**
+     * Removes the announcement; only before the campaign first goes live
+     * ({@code DELETE /wallet/campaigns/:campaignId/announcement}).
+     *
+     * @param campaignId the campaign id
+     * @return the answer ({@code data})
+     */
+    public Map<String, Object> removeAnnouncement(String campaignId) {
+        return Envelope.data(invoker.call("removeCampaignAnnouncement", WalletInvoker.path("campaignId", campaignId)));
+    }
+
+    /**
+     * How many consenting customers the announcement would reach now: {@code recipients}, {@code byChannel},
+     * {@code scanned}, {@code capped}. Saves nothing ({@code POST /wallet/campaigns/:campaignId/announcement/preview}).
+     *
+     * @param campaignId the campaign id
+     * @param request same fields as {@link #setAnnouncement}
+     * @return the answer ({@code data})
+     */
+    public Map<String, Object> previewAnnouncement(String campaignId, Map<String, ?> request) {
+        return Envelope.data(invoker.call("previewCampaignAnnouncement",
+                WalletInvoker.path("campaignId", campaignId), null, request, null));
     }
 }

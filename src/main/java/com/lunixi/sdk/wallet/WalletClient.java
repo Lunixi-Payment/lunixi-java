@@ -48,6 +48,8 @@ public final class WalletClient {
     private final WalletBulkPayouts bulkPayouts;
     private final WalletRewards rewards;
     private final WalletPromoCredits promoCredits;
+    private final WalletSegments segments;
+    private final WalletLoyalty loyalty;
     private final WalletReferrals referrals;
     private final WalletCoupons coupons;
     private final WalletQuests quests;
@@ -78,6 +80,8 @@ public final class WalletClient {
         this.bulkPayouts = new WalletBulkPayouts(invoker);
         this.rewards = new WalletRewards(invoker);
         this.promoCredits = new WalletPromoCredits(invoker);
+        this.segments = new WalletSegments(invoker);
+        this.loyalty = new WalletLoyalty(invoker);
         this.referrals = new WalletReferrals(invoker);
         this.coupons = new WalletCoupons(invoker);
         this.quests = new WalletQuests(invoker);
@@ -172,6 +176,16 @@ public final class WalletClient {
     /** @return promo credit */
     public WalletPromoCredits promoCredits() {
         return promoCredits;
+    }
+
+    /** @return customer groups (segments) */
+    public WalletSegments segments() {
+        return segments;
+    }
+
+    /** @return loyalty of an end user (summary, points ledger, redeem) */
+    public WalletLoyalty loyalty() {
+        return loyalty;
     }
 
     /** @return referrals (invite and earn) */

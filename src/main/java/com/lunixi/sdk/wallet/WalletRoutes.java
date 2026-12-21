@@ -116,6 +116,9 @@ public final class WalletRoutes {
                 .withQuery("programId"));
         routes.put("getEndUser", get("/end-users/:endUserId"));
         routes.put("freezeEndUser", post("/end-users/:endUserId/freeze").keyed().withOptional("reason"));
+        routes.put("closeEndUser", post("/end-users/:endUserId/close").keyed().withOptional("reason"));
+        routes.put("reopenEndUser", post("/end-users/:endUserId/reopen").keyed()
+                .withOptional("reason", "externalCustomerId"));
         routes.put("getBalances", get("/end-users/:endUserId/balances"));
         routes.put("getKycLevel", get("/end-users/:endUserId/kyc-level"));
         routes.put("updateKycLevel", route("PUT", "/end-users/:endUserId/kyc-level").keyed()
@@ -194,12 +197,16 @@ public final class WalletRoutes {
         routes.put("requestPayment", post("/payments/buy").keyed()
                 .withRequired("amount", "currency", "paymentPurpose", "basketItems")
                 .withOptional("buyerWalletNo", "buyerPhone", "orderRef", "cashierRef", "otpDestination",
-                        "otpChannel", "locale", "orderDescription"));
+                        "otpChannel", "locale", "orderDescription", "couponCode", "pointsToUse"));
+        // Coupon / points preview at payment: reserves nothing; fees and tax are not part of it.
+        routes.put("quotePaymentDiscount", post("/payments/quote").withRequired("amount", "currency")
+                .withOptional("buyerWalletNo", "buyerPhone", "couponCode", "pointsToUse"));
         routes.put("approvePayment", post("/payments/:operationId/approve").keyed()
                 .withRequired("buyerEndUserId", "integrityHash", "nonce").withOptional("otpCode",
                         "trustedActionToken"));
+        // No pointsToUse: the customer attaches points to the payment code in the app (400 WALLET_POINTS_NOT_ACCEPTED).
         routes.put("collectByCode", post("/collect").keyed().withRequired("code", "amount", "currency", "basketItems")
-                .withOptional("orderRef", "paymentPurpose", "locale", "orderDescription"));
+                .withOptional("orderRef", "paymentPurpose", "locale", "orderDescription", "couponCode"));
         routes.put("getPayment", get("/payments/:operationId"));
         routes.put("refundPayment", post("/payments/:operationId/refund").keyed()
                 .withOptional("amount", "currency", "orderRef", "reason", "items"));
@@ -229,7 +236,7 @@ public final class WalletRoutes {
         routes.put("retryFailedBulkPayout", post("/bulk-payouts/:batchId/retry-failed"));
 
         // Event rewards (reads and event reports).
-        routes.put("listRewardEventTypes", get("/reward-event-types").withQuery("programId"));
+        routes.put("listRewardEventTypes", get("/reward-event-types").withQuery("programId", "status"));
         routes.put("submitRewardEvent", post("/reward-events")
                 .withRequired("programId", "eventTypeCode", "eventId", "endUserId", "occurredAt")
                 .withOptional("attributes", "triggeringOperationId", "deviceRef", "attestation"));
@@ -250,6 +257,8 @@ public final class WalletRoutes {
                 .withQuery("from", "to", "campaignId", "limit", "cursor"));
         routes.put("getEarnOpportunities", get("/end-users/:endUserId/earn-opportunities")
                 .withQuery("programId", "language"));
+        routes.put("listEndUserRewardHistory", get("/end-users/:endUserId/reward-history")
+                .withQuery("language", "limit", "cursor", "kinds"));
 
         // Promo credit, granted from a campaign budget.
         routes.put("grantPromoCredit", post("/promo-credits")
@@ -259,13 +268,39 @@ public final class WalletRoutes {
         routes.put("listPromoCredits", get("/promo-credits").withQuery("campaignId", "endUserId", "status", "limit"));
         routes.put("reversePromoCredit", post("/promo-credits/:promoCreditId/reverse").withOptional("reason"));
 
+        // Unified reward ledger: every reward type in one stream; types comma-separated.
+        routes.put("exportRewardLedger", get("/reward-ledger/export")
+                .withQuery("from", "to", "campaignId", "endUserId", "types", "limit", "cursor"));
+
+        // Customer groups (segments): lists, members, bulk add / remove on a manual group.
+        routes.put("listSegments", get("/segments")
+                .withQuery("programId"));
+        routes.put("listSegmentMembers", get("/segments/:segmentId/members")
+                .withQuery("limit", "cursor"));
+        routes.put("addSegmentMembers", post("/segments/:segmentId/members")
+                .keyed()
+                .withRequired("endUserIds", "reason"));
+        routes.put("removeSegmentMembers", post("/segments/:segmentId/members/remove")
+                .keyed()
+                .withRequired("endUserIds", "reason"));
+
+        // Loyalty: summary (points, expiring points, tier, badges), points ledger, redeem.
+        routes.put("getLoyaltySummary", get("/end-users/:endUserId/loyalty")
+                .withQuery("loyaltyProgramId", "expiringWithinDays"));
+        routes.put("listLoyaltyLedger", get("/end-users/:endUserId/loyalty/ledger")
+                .withQuery("loyaltyProgramId", "limit", "cursor"));
+        routes.put("redeemLoyaltyPoints", post("/end-users/:endUserId/loyalty/redeem")
+                .keyed()
+                .withRequired("loyaltyProgramId", "walletAccountId", "points"));
+
         // Referrals (invite and earn).
         routes.put("getOrCreateReferralCode", post("/end-users/:endUserId/referral-code"));
         routes.put("setCustomReferralCode", route("PUT", "/end-users/:endUserId/referral-code")
                 .withRequired("referralCode")
                 .withOptional("campaignId"));
         routes.put("getEndUserReferral", get("/end-users/:endUserId/referral").withQuery("language"));
-        routes.put("createReferralInvite", post("/end-users/:endUserId/referral-invites").withRequired("phone"));
+        routes.put("createReferralInvite", post("/end-users/:endUserId/referral-invites").withRequired("phone")
+                .withOptional("sendSms", "language"));
         routes.put("listReferralInvites", get("/end-users/:endUserId/referral-invites").withQuery("limit"));
         routes.put("validateReferralCode", get("/referral-codes/:code").withQuery("programId", "language"));
         routes.put("attachReferral", post("/referrals/attach")
@@ -336,10 +371,13 @@ public final class WalletRoutes {
                 .withOptional("ruleSet", "calculatorType", "calculatorParams", "rewardConfig"));
         routes.put("submitCampaignVersion", post("/campaign-versions/:versionId/submit"));
         routes.put("setCampaignStatus", post("/campaigns/:campaignId/status").withRequired("targetStatus"));
+        routes.put("resumeCampaign", post("/campaigns/:campaignId/resume"));
         routes.put("updateCampaignDisplay", route("PUT", "/campaigns/:campaignId/display")
                 .withRequired("displayMetadata"));
         routes.put("updateCampaignEngagementSettings", route("PUT", "/campaigns/:campaignId/engagement-settings")
                 .withOptional("rewardType", "rewardOptions", "variants"));
+        routes.put("updateCampaignCouponPaymentSettings", route("PUT", "/campaigns/:campaignId/coupon-payment")
+                .withRequired("usableAtPayment").withOptional("minPaymentAmountMinor"));
         routes.put("requestSponsorActivation", post("/campaign-versions/:versionId/sponsor-activation"));
         routes.put("resendSponsorCode", post("/sponsor-requests/:requestId/resend"));
         routes.put("confirmSponsorCode", post("/sponsor-requests/:requestId/confirm").withRequired("code"));
@@ -351,6 +389,19 @@ public final class WalletRoutes {
                 .withRequired("newTotalBudgetMinor"));
         routes.put("getCampaignEngagementReport", get("/campaigns/:campaignId/engagement-report")
                 .withQuery("from", "to"));
+        // Budget change of a live campaign you fund yourself (not business-funded); another person approves it in
+        // the panel.
+        routes.put("requestCampaignBudgetChange", post("/campaigns/:campaignId/budget-changes")
+                .withRequired("newBudgetMinor", "reason"));
+        routes.put("listCampaignBudgetChanges", get("/campaigns/:campaignId/budget-changes")
+                .withQuery("status", "limit"));
+        // Campaign announcement: sent once when the campaign first goes live; changeable only before that.
+        routes.put("getCampaignAnnouncement", get("/campaigns/:campaignId/announcement"));
+        routes.put("setCampaignAnnouncement", route("PUT", "/campaigns/:campaignId/announcement")
+                .withRequired("channels", "audience", "title", "body").withOptional("segmentId", "sendAt"));
+        routes.put("removeCampaignAnnouncement", route("DELETE", "/campaigns/:campaignId/announcement"));
+        routes.put("previewCampaignAnnouncement", post("/campaigns/:campaignId/announcement/preview")
+                .withRequired("channels", "audience", "title", "body").withOptional("segmentId", "sendAt"));
 
         // Top-up by open banking / request-to-pay / shopping loan (method); the loan steps follow the operation
         // the method top-up returned.

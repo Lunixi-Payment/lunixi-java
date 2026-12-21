@@ -23,12 +23,27 @@ public final class WalletPayments {
      * @param request        {@code amount}, {@code currency}, {@code paymentPurpose}, {@code basketItems} (1-200 items,
      *                       {@link WalletValues.BasketItemFields}; the prices add up to {@code amount}); optional
      *                       {@code buyerWalletNo}, {@code buyerPhone}, {@code orderRef}, {@code cashierRef},
-     *                       {@code otpDestination}, {@code otpChannel}, {@code locale}, {@code orderDescription}
+     *                       {@code otpDestination}, {@code otpChannel}, {@code locale}, {@code orderDescription},
+     *                       {@code couponCode}, {@code pointsToUse} (positive integer string): a coupon and loyalty
+     *                       points applied at payment; the answer adds {@code discountTotal}, {@code customerCharge}
+     *                       (taken from the buyer's balance) and {@code discounts}
      * @param idempotencyKey required
      * @return the payment ({@code data})
      */
     public Map<String, Object> request(Map<String, ?> request, String idempotencyKey) {
         return Envelope.data(invoker.call("requestPayment", Map.of(), null, request, idempotencyKey));
+    }
+
+    /**
+     * Coupon / points preview at payment ({@code POST /wallet/payments/quote}): coupon discount, points used and
+     * their value, remaining amount and the most points usable. Reserves nothing; fees and tax are not part of it.
+     *
+     * @param request {@code amount}, {@code currency}; optional {@code buyerWalletNo}, {@code buyerPhone},
+     *                {@code couponCode}, {@code pointsToUse} (omit it to read only {@code maxUsablePoints})
+     * @return the preview ({@code data})
+     */
+    public Map<String, Object> quote(Map<String, ?> request) {
+        return Envelope.data(invoker.call("quotePaymentDiscount", Map.of(), null, request, null));
     }
 
     /**
@@ -49,7 +64,10 @@ public final class WalletPayments {
      * Collects with the payment code the buyer shows ({@code POST /wallet/collect}).
      *
      * @param request        {@code code}, {@code amount}, {@code currency}, {@code basketItems}; optional
-     *                       {@code orderRef}, {@code paymentPurpose}, {@code locale}, {@code orderDescription}
+     *                       {@code orderRef}, {@code paymentPurpose}, {@code locale}, {@code orderDescription},
+     *                       {@code couponCode}. Points are chosen by the customer when creating the code
+     *                       ({@code pointsToUse} here is refused, 400 {@code WALLET_POINTS_NOT_ACCEPTED}); the
+     *                       answer carries {@code discountTotal}, {@code customerCharge} and {@code discounts}
      * @param idempotencyKey required
      * @return the payment ({@code data})
      */

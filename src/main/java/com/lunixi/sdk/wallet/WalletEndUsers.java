@@ -89,6 +89,47 @@ public final class WalletEndUsers {
                 idempotencyKey));
     }
 
+    /** Same as {@link #close(String, Map, String)} without a reason. */
+    public Map<String, Object> close(String endUserId, String idempotencyKey) {
+        return close(endUserId, Map.of(), idempotencyKey);
+    }
+
+    /**
+     * Closes an end user ({@code POST /wallet/end-users/{endUserId}/close}). Every balance must be zero (409
+     * {@code WALLET_BALANCE_NOT_ZERO}) and nothing may be pending (409 {@code WALLET_ENDUSER_PENDING_OPERATIONS});
+     * pending rewards are taken back.
+     *
+     * @param endUserId      the end user id
+     * @param request        optional {@code reason}
+     * @param idempotencyKey required
+     * @return the end user ({@code data})
+     */
+    public Map<String, Object> close(String endUserId, Map<String, ?> request, String idempotencyKey) {
+        return Envelope.data(invoker.call("closeEndUser", WalletInvoker.path("endUserId", endUserId), null, request,
+                idempotencyKey));
+    }
+
+    /** Same as {@link #reopen(String, Map, String)} without fields. */
+    public Map<String, Object> reopen(String endUserId, String idempotencyKey) {
+        return reopen(endUserId, Map.of(), idempotencyKey);
+    }
+
+    /**
+     * Reopens a CLOSED end user, a returning customer ({@code POST /wallet/end-users/{endUserId}/reopen}).
+     * {@code externalCustomerId} links the customer's new number at your business (kept when omitted); when another
+     * end user has it the gateway answers 409 {@code WALLET_ENDUSER_EXISTS} with {@code details}
+     * {@code {endUserId, status, matchedBy}} (in {@code LunixiApiException.response()}).
+     *
+     * @param endUserId      the end user id
+     * @param request        optional {@code reason}, {@code externalCustomerId}
+     * @param idempotencyKey required
+     * @return the end user ({@code data})
+     */
+    public Map<String, Object> reopen(String endUserId, Map<String, ?> request, String idempotencyKey) {
+        return Envelope.data(invoker.call("reopenEndUser", WalletInvoker.path("endUserId", endUserId), null, request,
+                idempotencyKey));
+    }
+
     /** @return the balances of the end user's accounts ({@code GET …/balances}) */
     public Map<String, Object> getBalances(String endUserId) {
         return Envelope.data(invoker.call("getBalances", WalletInvoker.path("endUserId", endUserId)));
