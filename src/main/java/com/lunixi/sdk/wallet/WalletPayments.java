@@ -35,6 +35,24 @@ public final class WalletPayments {
     }
 
     /**
+     * Platform payment ({@code POST /wallet/payments/platform/buy}, key permission {@code wallet:payment:platform}):
+     * asks the buyer to pay any business wallet of the program, named by the business's own customer id. Same answer
+     * as {@link #request}; approve with {@link #approve}. With this permission {@link #refund} works only on payments
+     * started here.
+     *
+     * @param request        {@code amount}, {@code currency}, {@code paymentPurpose}, {@code basketItems},
+     *                       {@code businessExternalCustomerId} (1-128, a business wallet in the buyer's program);
+     *                       optional {@code buyerExternalCustomerId}, {@code buyerWalletNo}, {@code buyerPhone},
+     *                       {@code orderRef}, {@code otpDestination}, {@code otpChannel}, {@code locale},
+     *                       {@code orderDescription}, {@code couponCode}, {@code pointsToUse} (no {@code cashierRef})
+     * @param idempotencyKey required
+     * @return the payment ({@code data})
+     */
+    public Map<String, Object> platformBuy(Map<String, ?> request, String idempotencyKey) {
+        return Envelope.data(invoker.call("requestPlatformPayment", Map.of(), null, request, idempotencyKey));
+    }
+
+    /**
      * Coupon / points preview at payment ({@code POST /wallet/payments/quote}): coupon discount, points used and
      * their value, remaining amount and the most points usable. Reserves nothing; fees and tax are not part of it.
      *

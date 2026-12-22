@@ -110,6 +110,9 @@ final class WalletInvoker {
         if (plain.containsKey("customerContact")) {
             plain.put("customerContact", WalletChecks.checkCustomerContact(routeName, plain));
         }
+        if ("createEndUser".equals(routeName)) {
+            WalletChecks.checkEndUserPhone(routeName, plain);
+        }
         return plain;
     }
 

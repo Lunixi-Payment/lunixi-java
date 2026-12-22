@@ -47,6 +47,40 @@ public final class WalletTransfers {
                 WalletInvoker.withOperationId(operationId, request), idempotencyKey));
     }
 
+    /**
+     * Sends the code of a wallet-to-wallet transfer again
+     * ({@code POST /wallet/transfers/w2w/{operationId}/otp/resend}; no {@code Idempotency-Key}). Only for a transfer
+     * started with the merchant API that is still waiting for the code; the channel and the destination stay as on
+     * the first send. Refused before {@code resendAvailableAt} and after the most sends; the previous code stops
+     * working.
+     *
+     * @param operationId the operation id from {@link #initiateW2W}
+     * @param request     {@code endUserId}; optional {@code otpDestination} (the first send's), {@code locale}
+     * @return {@code operationId}, {@code otpChannel}, {@code destinationMasked}, {@code expiresAt},
+     *         {@code resendAvailableAt} ({@code data})
+     */
+    public Map<String, Object> resendW2WOtp(String operationId, Map<String, ?> request) {
+        return Envelope.data(invoker.call("resendW2WOtp", WalletInvoker.path("operationId", operationId), null,
+                request, null));
+    }
+
+    /**
+     * Cancels a wallet-to-wallet transfer ({@code POST /wallet/transfers/w2w/{operationId}/cancel}; no
+     * {@code Idempotency-Key}). Only for a transfer started with the merchant API that is not completed
+     * ({@code INITIALIZED}, {@code CHALLENGED}); a completed or held one is refused
+     * ({@code WALLET_OPERATION_STATE_INVALID}). The transfer becomes {@code FAILED} ({@code failureCode}
+     * {@code WALLET_TRANSFER_CANCELLED}), the reserved limit is released and {@code wallet.transfer.failed} is sent;
+     * no money moves. A repeat returns the same answer.
+     *
+     * @param operationId the operation id from {@link #initiateW2W}
+     * @param request     {@code endUserId}
+     * @return {@code operationId}, {@code status}, {@code failureCode} ({@code data})
+     */
+    public Map<String, Object> cancelW2W(String operationId, Map<String, ?> request) {
+        return Envelope.data(invoker.call("cancelW2W", WalletInvoker.path("operationId", operationId), null,
+                request, null));
+    }
+
     /** Quotes a transfer to an IBAN ({@code POST /wallet/transfers/w2iban/quote}). */
     public Map<String, Object> quoteW2Iban(Map<String, ?> request) {
         return Envelope.data(invoker.call("quoteW2Iban", Map.of(), null, request, null));

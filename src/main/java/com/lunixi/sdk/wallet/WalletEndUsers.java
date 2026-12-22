@@ -15,7 +15,9 @@ public final class WalletEndUsers {
     }
 
     /**
-     * Creates an end user and their default wallet ({@code POST /wallet/end-users}).
+     * Creates an end user and their default wallet ({@code POST /wallet/end-users}). {@code phone} is required for
+     * PERSONAL; a BUSINESS end user may be opened without it, then {@code externalCustomerId} is required,
+     * {@code phoneMasked} is null and the wallet cannot be found by phone.
      *
      * @param request        {@code programId}, {@code accountType} ({@link WalletValues.AccountType}), {@code phone};
      *                       optional {@code externalCustomerId}, {@code kycRef}, {@code kycLevelCache},

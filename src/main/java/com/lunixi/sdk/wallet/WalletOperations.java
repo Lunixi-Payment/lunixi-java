@@ -22,7 +22,10 @@ public final class WalletOperations {
     /**
      * Operations ({@code GET /wallet/operations}). Filters: {@code endUserId}, {@code walletAccountId},
      * {@code status}, {@code operationType}, {@code destinationWalletAccountId},
-     * {@code participantWalletAccountId} (source OR destination account, one cursor), {@code limit}, {@code cursor}.
+     * {@code participantWalletAccountId} (source OR destination account, one cursor), {@code createdFrom}
+     * (inclusive) / {@code createdTo} (exclusive) ISO 8601, {@code orderRefPrefix} (case-sensitive, at most 128),
+     * {@code idempotencyKey} (the exact key of the request that opened the operation; an empty list: none yet, the
+     * request may still be running), {@code limit}, {@code cursor}.
      *
      * @param filters the filters
      * @return the page

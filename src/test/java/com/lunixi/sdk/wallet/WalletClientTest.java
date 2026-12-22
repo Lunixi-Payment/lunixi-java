@@ -67,8 +67,8 @@ class WalletClientTest {
     }
 
     @Test
-    void routeTableHasTheHundredFortyEightRoutes() {
-        assertEquals(148, WalletRoutes.ROUTES.size());
+    void routeTableHasTheHundredFiftyOneRoutes() {
+        assertEquals(151, WalletRoutes.ROUTES.size());
         Route complete = WalletRoutes.route("completeW2W");
         assertEquals("POST", complete.method());
         assertEquals("/api/v1/wallet/transfers/w2w/:operationId/complete", complete.path());
@@ -113,6 +113,33 @@ class WalletClientTest {
         assertThrows(ConfigurationException.class, () -> wallet.endUsers().create(map("programId", "",
                 "accountType", "PERSONAL", "phone", "+90555"), KEY));
         assertNothingSent();
+    }
+
+    @Test
+    void businessEndUserWithoutPhoneCancelAndOperationLookupFilters() {
+        assertThrows(ConfigurationException.class, () -> wallet.endUsers().create(map("programId", "p1",
+                "accountType", "BUSINESS"), KEY));
+        assertNothingSent();
+        transport.enqueue(201, OK);
+        transport.enqueue(200, "{\"status\":\"success\",\"code\":\"SUCCESS\",\"data\":{\"operationId\":\"op_1\","
+                + "\"status\":\"FAILED\",\"failureCode\":\"WALLET_TRANSFER_CANCELLED\"}}");
+        transport.enqueue(200, "{\"status\":\"success\",\"code\":\"SUCCESS\",\"data\":{\"operations\":[]}}");
+        wallet.endUsers().create(map("programId", "p1", "accountType", "BUSINESS", "externalCustomerId", "biz-1"), KEY);
+        Map<String, Object> cancelled = wallet.transfers().cancelW2W("op_1", map("endUserId", "u1"));
+        wallet.operations().list(map("createdFrom", "2026-12-22T00:00:00Z", "orderRefPrefix", "TABLE-12-",
+                "idempotencyKey", "ord-1"));
+        List<RecordingTransport.Call> calls = transport.apiCalls();
+        assertEquals(map("programId", "p1", "accountType", "BUSINESS", "externalCustomerId", "biz-1"),
+                body(calls.get(0)));
+        assertEquals("WALLET_TRANSFER_CANCELLED", cancelled.get("failureCode"));
+        assertEquals("POST", calls.get(1).method);
+        assertEquals(BASE + "/transfers/w2w/op_1/cancel", calls.get(1).url);
+        assertNull(calls.get(1).headers.get("Idempotency-Key"), "cancel takes no key");
+        assertEquals(map("endUserId", "u1"), body(calls.get(1)));
+        String query = java.net.URLDecoder.decode(calls.get(2).url, java.nio.charset.StandardCharsets.UTF_8);
+        assertTrue(query.contains("createdFrom=2026-12-22T00:00:00Z"), query);
+        assertTrue(query.contains("orderRefPrefix=TABLE-12-"), query);
+        assertTrue(query.contains("idempotencyKey=ord-1"), query);
     }
 
     @Test

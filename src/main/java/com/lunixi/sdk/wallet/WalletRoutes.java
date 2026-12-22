@@ -106,10 +106,11 @@ public final class WalletRoutes {
         routes.put("setCollectionAnchor", route("PUT", "/programs/:programId/collection-anchor")
                 .withOptional("collectionEndUserId", "reason", "expectedVersion"));
 
+        // phone: required for PERSONAL; a BUSINESS end user without it needs externalCustomerId.
         routes.put("createEndUser", post("/end-users").keyed()
-                .withRequired("programId", "accountType", "phone")
-                .withOptional("externalCustomerId", "kycRef", "kycLevelCache", "displayName", "corporateAccountId",
-                        "defaultCurrency", "customerContact", "referralCode", "deviceRef"));
+                .withRequired("programId", "accountType")
+                .withOptional("phone", "externalCustomerId", "kycRef", "kycLevelCache", "displayName",
+                        "corporateAccountId", "defaultCurrency", "customerContact", "referralCode", "deviceRef"));
         routes.put("listEndUsers", get("/end-users").withQuery(List.of("programId", "accountType", "status",
                 "corporateAccountId", "merchantCategoryState"), PAGE_QUERY.toArray(String[]::new)));
         routes.put("getEndUserByExternalId", get("/end-users/by-external/:externalCustomerId")
@@ -162,6 +163,11 @@ public final class WalletRoutes {
                 .withOptional("destinationWalletNo", "destinationPhone", "paymentPurpose", "scheduleVersionId",
                         "feeQuoteToken", "otpDestination", "otpChannel", "locale"));
         routes.put("completeW2W", complete("/transfers/w2w/:operationId/complete"));
+        // Sends the code again: merchant-API transfers waiting for the code only; no key.
+        routes.put("resendW2WOtp", post("/transfers/w2w/:operationId/otp/resend")
+                .withRequired("endUserId").withOptional("otpDestination", "locale"));
+        // Cancels a merchant-API transfer that is not completed (FAILED, WALLET_TRANSFER_CANCELLED); no key.
+        routes.put("cancelW2W", post("/transfers/w2w/:operationId/cancel").withRequired("endUserId"));
 
         routes.put("quoteW2Iban", post("/transfers/w2iban/quote").withRequired(IBAN_REQUIRED)
                 .withOptional("bankCode", "paymentPurpose"));
@@ -177,7 +183,8 @@ public final class WalletRoutes {
         routes.put("getWithdrawal", get("/withdrawals/:operationId"));
 
         routes.put("listOperations", get("/operations").withQuery(List.of("endUserId", "walletAccountId", "status",
-                "operationType", "destinationWalletAccountId", "participantWalletAccountId"), PAGE_QUERY.toArray(String[]::new)));
+                "operationType", "destinationWalletAccountId", "participantWalletAccountId", "createdFrom", "createdTo",
+                "orderRefPrefix", "idempotencyKey"), PAGE_QUERY.toArray(String[]::new)));
         routes.put("getOperation", get("/operations/:operationId"));
         routes.put("getOperationReceipt", get("/operations/:operationId/receipt"));
 
@@ -197,6 +204,11 @@ public final class WalletRoutes {
         routes.put("requestPayment", post("/payments/buy").keyed()
                 .withRequired("amount", "currency", "paymentPurpose", "basketItems")
                 .withOptional("buyerWalletNo", "buyerPhone", "orderRef", "cashierRef", "otpDestination",
+                        "otpChannel", "locale", "orderDescription", "couponCode", "pointsToUse"));
+        // Platform payment (wallet:payment:platform): no cashierRef, no businessAccountId.
+        routes.put("requestPlatformPayment", post("/payments/platform/buy").keyed()
+                .withRequired("amount", "currency", "paymentPurpose", "basketItems", "businessExternalCustomerId")
+                .withOptional("buyerWalletNo", "buyerPhone", "buyerExternalCustomerId", "orderRef", "otpDestination",
                         "otpChannel", "locale", "orderDescription", "couponCode", "pointsToUse"));
         // Coupon / points preview at payment: reserves nothing; fees and tax are not part of it.
         routes.put("quotePaymentDiscount", post("/payments/quote").withRequired("amount", "currency")

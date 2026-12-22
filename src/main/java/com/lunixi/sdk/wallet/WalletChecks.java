@@ -184,6 +184,24 @@ final class WalletChecks {
     }
 
     /**
+     * {@code phone} is required for PERSONAL. A BUSINESS end user may be opened without it; then
+     * {@code externalCustomerId} is required (the wallet cannot be found by phone).
+     */
+    static void checkEndUserPhone(String routeName, Map<String, Object> plain) {
+        if (plain.get("phone") instanceof String phone && !phone.isBlank()) {
+            return;
+        }
+        Object accountType = plain.get("accountType");
+        if (!WalletValues.AccountType.BUSINESS.equals(accountType)) {
+            throw new ConfigurationException(routeName + " requires phone for accountType " + accountType + ".");
+        }
+        if (!(plain.get("externalCustomerId") instanceof String external) || external.isBlank()) {
+            throw new ConfigurationException(routeName
+                    + " requires externalCustomerId for a BUSINESS end user without phone.");
+        }
+    }
+
+    /**
      * {@code customerContact: {email}} pins the address the customer session code goes to; it cannot be changed
      * through the API later. The gateway requires {@code externalCustomerId} and {@code accountType: PERSONAL} with it
      * (400 {@code WALLET_VALIDATION}). The e-mail syntax itself is the gateway's call.
