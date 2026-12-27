@@ -89,7 +89,7 @@ class PaymentMethodsTest {
                 "bankTransfer"), PaymentMethod.METHOD_BLOCK_FIELDS);
         assertEquals(List.of("card", "installment", "installmentQuoteToken", "force3D", "cardRewardSelection"), PaymentMethod.CARD_ONLY_FIELDS);
         assertEquals(List.of("otp", "consentAccepted", "fields"), PaymentMethod.PAYMENT_ACTION_CONFIRM_FIELDS);
-        assertEquals(29, PaymentMethod.DIRECT_METHOD_PAYMENT_FIELDS.size());
+        assertEquals(30, PaymentMethod.DIRECT_METHOD_PAYMENT_FIELDS.size());
         assertTrue(PaymentMethod.DIRECT_METHOD_PAYMENT_FIELDS.containsAll(PaymentMethod.METHOD_BLOCK_FIELDS));
         assertEquals(100, PaymentMethod.SHOPPING_LOAN_MAX_BASKET_ITEMS);
         assertEquals("9999", PaymentMethod.BANK_TRANSFER_OTHER_BANKS_CODE);
@@ -618,4 +618,15 @@ class PaymentMethodsTest {
         assertThrows(ConfigurationException.class, () -> client.payments().listCardRewards(Map.of("amount", 10000)));
     }
 
+    @Test void pricedMethodsAndTheFeeQuoteToken() {
+        transport.enqueue(200, OK);
+        client.payments().listPaymentMethods("MOBILE_BILLING", "100000", "TRY");
+        assertEquals(BASE + "/methods?paymentMethod=MOBILE_BILLING&amount=100000&currency=TRY", transport.onlyApiCall().url);
+        assertThrows(ConfigurationException.class, () -> client.payments().listPaymentMethods(null, "0", "TRY"));
+        assertEquals("quote-1", bare().withMethodFields("MOBILE_BILLING", null).withMethodFeeQuoteToken("quote-1").toBody()
+                .get("methodFeeQuoteToken"));
+        assertThrows(ConfigurationException.class, () -> bare().withMethodFeeQuoteToken(" "));
+        assertThrows(ConfigurationException.class, () -> bare().withCard(Map.of("cardToken", "t"))
+                .withMethodFeeQuoteToken("quote-1").toBody());
+    }
 }

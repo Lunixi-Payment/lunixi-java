@@ -171,8 +171,27 @@ public final class PaymentsClient {
      * @return the gateway envelope
      */
     public Map<String, Object> listPaymentMethods(String paymentMethod) {
+        return methodRows(paymentMethod, null, null);
+    }
+
+    /**
+     * The methods with the price of a sale: a method whose fee you pass on to the buyer carries {@code pricing}. Show
+     * {@code pricing.chargeAmount} to the buyer and send {@code pricing.quoteToken} with
+     * {@link DirectMethodPaymentRequest#withMethodFeeQuoteToken}.
+     *
+     * @param paymentMethod a method code, or {@code null} for all
+     * @param amount        the sale amount in minor units
+     * @param currency      ISO 4217 code such as {@code TRY}
+     * @return the gateway envelope
+     */
+    public Map<String, Object> listPaymentMethods(String paymentMethod, String amount, String currency) {
+        return methodRows(paymentMethod, PaymentRules.positiveMinor(amount, "amount"), PaymentRules.currency(currency));
+    }
+
+    private Map<String, Object> methodRows(String paymentMethod, String amount, String currency) {
         RequestOptions.Builder options = RequestOptions.builder().stepUp(true);
         if (paymentMethod != null) { options.query("paymentMethod", PaymentMethod.normalize(paymentMethod)); }
+        if (amount != null) { options.query("amount", amount).query("currency", currency); }
         return api.request("GET", BASE + "/methods", null, options.build());
     }
 

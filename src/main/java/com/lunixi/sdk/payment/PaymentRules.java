@@ -77,6 +77,10 @@ final class PaymentRules {
         return text;
     }
 
+    static String methodFeeQuoteToken(Object value, String path) {
+        return boundedText(value, path, 2048);
+    }
+
     static String currency(Object value) {
         if (!(value instanceof String text) || !CURRENCY.matcher(text).matches()) {
             throw new ConfigurationException("currency must be an ISO 4217 code such as TRY; got "
@@ -305,6 +309,12 @@ final class PaymentRules {
                     throw new ConfigurationException(field + " can only be sent with paymentMethod CARD.");
                 }
             }
+        }
+        if (given(payload.get("methodFeeQuoteToken"))) {
+            if (card) {
+                throw new ConfigurationException("methodFeeQuoteToken cannot be sent with paymentMethod CARD.");
+            }
+            methodFeeQuoteToken(payload.get("methodFeeQuoteToken"), "methodFeeQuoteToken");
         }
         for (String field : PaymentMethod.METHOD_BLOCK_FIELDS) {
             if (!field.equals(ownBlock) && given(payload.get(field))) {

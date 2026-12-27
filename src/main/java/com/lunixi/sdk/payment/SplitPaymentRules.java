@@ -41,6 +41,9 @@ final class SplitPaymentRules {
     }
 
     private static void assertCardLeg(Map<?, ?> leg, String path) {
+        if (leg.get("methodFeeQuoteToken") != null) {
+            throw new ConfigurationException(path + ": methodFeeQuoteToken cannot be sent with a card leg.");
+        }
         if (leg.get("card") != null) {
             if (leg.get("cardToken") != null || !(leg.get("card") instanceof Map<?, ?> card)
                 || !(card.get("cardNumber") instanceof String)) throw new ConfigurationException("A card leg requires either a new card or stored card token.");
@@ -97,6 +100,9 @@ final class SplitPaymentRules {
             if (leg.get(field) != null) {
                 throw new ConfigurationException(path + ": " + field + " can only be sent with a card leg.");
             }
+        }
+        if (leg.get("methodFeeQuoteToken") != null) {
+            PaymentRules.methodFeeQuoteToken(leg.get("methodFeeQuoteToken"), path + ".methodFeeQuoteToken");
         }
         Object installment = leg.get("installment");
         if (installment != null && !(isInstallment(installment) && ((Number) installment).longValue() == 1)) {

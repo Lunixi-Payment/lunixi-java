@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.19.0 — 2026-12-27
+
+- Payment methods: a method whose commission you pass on to the buyer now carries `pricing` when you list the methods with an amount and currency. Show `pricing.chargeAmount` and start the payment with `methodFeeQuoteToken` (direct payment and non-card split legs); `amount` stays the sale amount.
+
 ## 2.18.1 — 2026-12-27
 
 - Build checks: the static analysis exclusion covers the wallet end users facade, which keeps only the shared request handler. No change to the published API or runtime behaviour.

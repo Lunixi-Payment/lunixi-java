@@ -63,7 +63,8 @@ public final class PaymentMethod {
     public static final List<String> DIRECT_METHOD_PAYMENT_FIELDS = List.of(
             "paymentMethod", "amount", "currency", "orderId", "paymentChannel", "paymentGroup", "callbackUrl",
             "locale", "description", "customerId", "preauth", "buyer", "shippingAddress", "billingAddress",
-            "basketItems", "card", "installment", "installmentQuoteToken", "force3D", "cardRewardSelection", "routing", "metadata",
+            "basketItems", "card", "installment", "installmentQuoteToken", "force3D", "cardRewardSelection", "methodFeeQuoteToken",
+            "routing", "metadata",
             "mobileBilling", "wallet", "promissoryNote", "mealCard", "openBanking", "shoppingLoan", "bankTransfer");
 
     /**

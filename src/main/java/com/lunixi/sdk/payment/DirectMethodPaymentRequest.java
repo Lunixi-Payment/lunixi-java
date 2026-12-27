@@ -194,6 +194,21 @@ public final class DirectMethodPaymentRequest {
         return this;
     }
 
+    /**
+     * Any method other than card: the method's {@code pricing.quoteToken} from
+     * {@link PaymentsClient#listPaymentMethods(String, String, String)} with this amount and currency; required when
+     * the method has {@code pricing}. {@code amount} stays the sale amount and the buyer pays
+     * {@code pricing.chargeAmount}. A missing, expired or outdated quote is a 409 {@code payment.method_fee.*} with
+     * the current price in {@code details.pricing}.
+     *
+     * @param quoteToken the quote token
+     * @return this request
+     */
+    public DirectMethodPaymentRequest withMethodFeeQuoteToken(String quoteToken) {
+        payload.put("methodFeeQuoteToken", PaymentRules.methodFeeQuoteToken(quoteToken, "methodFeeQuoteToken"));
+        return this;
+    }
+
     /** Attach the buyer-approved reward amount from queryCardRewards. */
     public DirectMethodPaymentRequest withCardRewardSelection(String selectionId, String amountMinor) {
         payload.put("cardRewardSelection", Map.of("selectionId", selectionId, "amountMinor", PaymentRules.positiveMinor(amountMinor, "amountMinor")));
@@ -331,6 +346,8 @@ public final class DirectMethodPaymentRequest {
                     throw new ConfigurationException(field + " can only be sent with a card payment (withCard).");
                 }
             }
+        } else if (payload.containsKey("methodFeeQuoteToken")) {
+            throw new ConfigurationException("methodFeeQuoteToken cannot be sent with a card payment.");
         }
         Map<String, Object> methodBlock = new LinkedHashMap<>(block);
         if (PaymentMethod.PROMISSORY_NOTE.equals(paymentMethod)) {

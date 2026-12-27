@@ -32,7 +32,8 @@ public final class SplitPaymentValues {
 
     /** Fields of one leg. */
     public static final List<String> SPLIT_PAYMENT_LEG_FIELDS = List.of("paymentMethod", "cardToken", "card", "cardRewardSelection", "amount",
-            "force3D", "installment", "installmentQuoteToken", "routing", "mobileBilling", "wallet", "promissoryNote");
+            "force3D", "installment", "installmentQuoteToken", "methodFeeQuoteToken", "routing", "mobileBilling", "wallet",
+            "promissoryNote");
 
     /** Filters of {@code GET /payments/split}. */
     public static final List<String> LIST_SPLIT_PAYMENTS_FILTERS = List.of("status", "currency", "createdFrom",
