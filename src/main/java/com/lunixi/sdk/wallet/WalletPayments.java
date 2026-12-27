@@ -26,7 +26,9 @@ public final class WalletPayments {
      *                       {@code otpDestination}, {@code otpChannel}, {@code locale}, {@code orderDescription},
      *                       {@code couponCode}, {@code pointsToUse} (positive integer string): a coupon and loyalty
      *                       points applied at payment; the answer adds {@code discountTotal}, {@code customerCharge}
-     *                       (taken from the buyer's balance) and {@code discounts}
+     *                       (taken from the buyer's balance) and {@code discounts}; {@code priceQuoteId} (the
+     *                       {@code quoteId} of {@link #priceBasket}: same customer, terminal, basket and amount; the
+     *                       instant discount is taken off what the customer pays)
      * @param idempotencyKey required
      * @return the payment ({@code data})
      */
@@ -44,7 +46,8 @@ public final class WalletPayments {
      *                       {@code businessExternalCustomerId} (1-128, a business wallet in the buyer's program);
      *                       optional {@code buyerExternalCustomerId}, {@code buyerWalletNo}, {@code buyerPhone},
      *                       {@code orderRef}, {@code otpDestination}, {@code otpChannel}, {@code locale},
-     *                       {@code orderDescription}, {@code couponCode}, {@code pointsToUse} (no {@code cashierRef})
+     *                       {@code orderDescription}, {@code couponCode}, {@code pointsToUse}, {@code priceQuoteId}
+     *                       (no {@code cashierRef})
      * @param idempotencyKey required
      * @return the payment ({@code data})
      */
@@ -62,6 +65,26 @@ public final class WalletPayments {
      */
     public Map<String, Object> quote(Map<String, ?> request) {
         return Envelope.data(invoker.call("quotePaymentDiscount", Map.of(), null, request, null));
+    }
+
+    /**
+     * Instant discount at the till before the payment ({@code POST /wallet/baskets/price}; no
+     * {@code Idempotency-Key}): prices the basket with the INSTANT campaigns
+     * ({@link WalletValues.CampaignApplyMode#INSTANT}). The basket follows the payment rules (required, the prices add
+     * up to {@code amount}, at most 200 items, {@code orderDescription} only with a basket); a
+     * {@code businessAccountId} is refused. A payment code is only read, not used up. Send the answer's
+     * {@code quoteId} (valid 2 minutes, single use; null when no campaign applies) to {@link #request},
+     * {@link #platformBuy} or {@link #collect} as {@code priceQuoteId}; errors are
+     * {@link WalletValues.PriceQuoteErrorCode}.
+     *
+     * @param request {@code amount}, {@code currency}, {@code basketItems}; optional {@code buyerWalletNo},
+     *                {@code buyerPhone}, {@code paymentCode}, {@code orderDescription}
+     * @return {@code quoteId}, {@code currency}, {@code amount}, {@code discountTotal}, {@code payableAmount},
+     *         {@code expiresAt}, {@code discounts} ({@code [{campaignId, amount, lines: [{lineNo, amount}]}]})
+     *         ({@code data})
+     */
+    public Map<String, Object> priceBasket(Map<String, ?> request) {
+        return Envelope.data(invoker.call("priceBasket", Map.of(), null, request, null));
     }
 
     /**
@@ -85,7 +108,8 @@ public final class WalletPayments {
      *                       {@code orderRef}, {@code paymentPurpose}, {@code locale}, {@code orderDescription},
      *                       {@code couponCode}. Points are chosen by the customer when creating the code
      *                       ({@code pointsToUse} here is refused, 400 {@code WALLET_POINTS_NOT_ACCEPTED}); the
-     *                       answer carries {@code discountTotal}, {@code customerCharge} and {@code discounts}
+     *                       answer carries {@code discountTotal}, {@code customerCharge} and {@code discounts};
+     *                       {@code priceQuoteId} from {@link #priceBasket}
      * @param idempotencyKey required
      * @return the payment ({@code data})
      */
@@ -111,7 +135,11 @@ public final class WalletPayments {
      *                       lines), {@code reason}; checks {@code currency}, {@code orderRef}; may be empty
      * @param idempotencyKey required; the refund's identity: retry a timeout or 5xx with the same key; a new key is
      *                       a new refund
-     * @return the refund ({@code data})
+     * @return the refund ({@code data}): {@code refundedAmount} is the refund's principal (discount included);
+     *         {@code customerRefundAmount} is what goes back to the customer ({@code customerCashAmount} to the main
+     *         balance + {@code customerRewardAmount} to the reward balance), {@code discountRefundAmount} the share
+     *         returned to the discount's payer, {@code totalCustomerRefunded} the running total (minor-unit strings,
+     *         null for an older refund that cannot be split)
      */
     public Map<String, Object> refund(String operationId, Map<String, ?> request, String idempotencyKey) {
         return Envelope.data(invoker.call("refundPayment", WalletInvoker.path("operationId", operationId), null,

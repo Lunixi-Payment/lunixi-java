@@ -32,7 +32,11 @@ public final class WalletCampaigns {
      * @param request {@code templateKey}, {@code programId}, {@code name}, {@code asset}, {@code rewardQuantity};
      *     optional {@code eventTypeCode}, {@code minAmountMinor}, {@code rewardType}, {@code rewardOptions},
      *     {@code payerType}, {@code payerAccountRef}, {@code totalBudgetMinor}, {@code startsAt}, {@code endsAt},
-     *     {@code displayMetadata}, {@code refereeRewardQuantity}, {@code bonusQuantity}, {@code tierEveryN}
+     *     {@code displayMetadata}, {@code refereeRewardQuantity}, {@code bonusQuantity}, {@code tierEveryN},
+     *     {@code basketMatch} ({@code {anyOf: {productCategory?, category1?, sku?, barcode?}, minLineAmount?,
+     *     minQuantity?}}: NTH_ITEM_DISCOUNT, FIXED_PRICE and BUNDLE templates), {@code rewardBasketMatch} (the BUNDLE
+     *     reward product). {@code rewardQuantity} is the bps for NTH_ITEM_DISCOUNT, the price of a group of 2 for
+     *     FIXED_PRICE and the reward product's price for BUNDLE ({@code "0"}: free, BUNDLE only)
      * @return the answer ({@code data})
      */
     public Map<String, Object> createFromTemplate(Map<String, ?> request) {
@@ -64,7 +68,12 @@ public final class WalletCampaigns {
      *     {@code displayMetadata}, {@code ruleSet}, {@code calculatorType}, {@code calculatorParams}, {@code kind}, {@code rewardForm},
      *     {@code rewardTransferable}, {@code rewardExpiryDays}, {@code rewardConfig}, {@code rewardLimits},
      *     {@code reviewTimeoutHours}, {@code reviewTimeoutAction}, {@code budgetAlertPercent},
-     *     {@code paidRewardOnReversal}, {@code rewardType}, {@code rewardOptions}, {@code variants}
+     *     {@code paidRewardOnReversal}, {@code rewardType}, {@code rewardOptions}, {@code variants},
+     *     {@code rewardSpendScope} ({@code {categories?, merchants?, storeCodes?}}, SPENDABLE rewards only: the lists
+     *     AND, the values in a list OR), {@code applyMode} ({@link WalletValues.CampaignApplyMode}),
+     *     {@code redemptionChannel} ({@link WalletValues.CouponRedemptionChannel}, COUPON only, fixed at creation),
+     *     {@code partnerName} (at most 80, required with PARTNER); {@code calculatorType}:
+     *     {@link WalletValues.CampaignCalculatorType}
      * @return the answer ({@code data})
      */
     public Map<String, Object> create(Map<String, ?> request) {
@@ -103,7 +112,8 @@ public final class WalletCampaigns {
      *
      * @param campaignId the campaign id
      * @param request optional {@code ruleSet}, {@code calculatorType}, {@code calculatorParams},
-     *     {@code rewardConfig}
+     *     {@code rewardConfig}, {@code rewardSpendScope} (not carried over from the previous version),
+     *     {@code applyMode}
      * @return the answer ({@code data})
      */
     public Map<String, Object> createVersion(String campaignId, Map<String, ?> request) {
@@ -121,7 +131,8 @@ public final class WalletCampaigns {
      *
      * @param versionId the version id
      * @param request optional {@code ruleSet}, {@code calculatorType}, {@code calculatorParams},
-     *     {@code rewardConfig}
+     *     {@code rewardConfig}, {@code rewardSpendScope} (left out: the draft's scope stays; {@code {}}: removed),
+     *     {@code applyMode}
      * @return the answer ({@code data})
      */
     public Map<String, Object> updateVersion(String versionId, Map<String, ?> request) {
@@ -174,7 +185,9 @@ public final class WalletCampaigns {
      * Replaces what the customer sees (displayMetadata) ({@code PUT /wallet/campaigns/:campaignId/display}).
      *
      * @param campaignId the campaign id
-     * @param request {@code displayMetadata}
+     * @param request {@code displayMetadata}; besides the texts: {@code i18n.<lang>.terms[]} (at most 20 x 200),
+     *     {@code banner} ({@code {enabled, order, imageUrl?}}), {@code actions} ({@code [{type, label?, url?}]}),
+     *     {@code locations} ({@code [{name, address?}]}); 16 KB in all
      * @return the answer ({@code data})
      */
     public Map<String, Object> updateDisplay(String campaignId, Map<String, ?> request) {

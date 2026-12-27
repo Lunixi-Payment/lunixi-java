@@ -272,7 +272,7 @@ class WalletCustomerSessionTest {
 
     @Test
     void thePortalRoutesNeverTakeAnEndUserIdOrAnOtpChannel() {
-        assertEquals(32, WalletPortalRoutes.ROUTES.size());
+        assertEquals(33, WalletPortalRoutes.ROUTES.size());
         WalletPortalRoutes.ROUTES.forEach((name, route) -> {
             assertTrue(route.path().startsWith("/api/portal/v1/wallet/"), name);
             for (String forbidden : List.of("endUserId", "otpChannel", "otpDestination", "customerIdentityId")) {
@@ -568,6 +568,8 @@ class WalletCustomerSessionTest {
                 "locale", "tr"), "stepup_req_0001"));
         out.put("verifyOperationStepUp", p -> p.verifyOperationStepUp(OPERATION, map("challengeId", CHALLENGE,
                 "code", "123456")));
+        out.put("priceQrPay", p -> p.priceQrPay(map("payload", "LNX1|MERCHANT_DYNAMIC|TRY|sig",
+                "sourceWalletAccountId", ACCOUNT)));
         out.put("payQr", p -> p.payQr(map("payload", "LNX1|P2P_STATIC|TRY|sig", "sourceWalletAccountId", ACCOUNT,
                 "amount", "7500"), "qr-pay-1"));
         out.put("completeQrPay", p -> p.completeQrPay(QR, map("operationId", OPERATION, "integrityHash",
@@ -625,6 +627,30 @@ class WalletCustomerSessionTest {
                 .orElseThrow();
         assertEquals("redeem-key-0001", Json.parseObject(redeem.body()).get("idempotencyKey"));
         assertNull(redeem.headers().get("Idempotency-Key"), "the redeem key travels in the body");
+    }
+
+    @Test
+    void priceQrPayIsUnkeyedAndPayQrCarriesTheQuote() throws Exception {
+        Gateway gateway = new Gateway(call -> ok());
+        WalletPortalClient portal = wallet(gateway).portal(CUSTOMER_KEY, new InMemoryWalletCustomerTokenStore());
+        portal.saveSession(issued(1));
+        assertRefused(() -> portal.priceQrPay(map("payload", "LNX1|MERCHANT_DYNAMIC|TRY|sig",
+                "sourceWalletAccountId", "not-a-uuid")), "sourceWalletAccountId has an invalid format");
+        assertRefused(() -> portal.payQr(map("payload", "LNX1|MERCHANT_DYNAMIC|TRY|sig", "sourceWalletAccountId",
+                ACCOUNT, "priceQuoteId", "q".repeat(129)), "qr-pay-1"), "priceQuoteId must be at most 128");
+        portal.priceQrPay(map("payload", "LNX1|MERCHANT_DYNAMIC|TRY|sig", "sourceWalletAccountId", ACCOUNT));
+        portal.payQr(map("payload", "LNX1|MERCHANT_DYNAMIC|TRY|sig", "sourceWalletAccountId", ACCOUNT,
+                "priceQuoteId", "q-1"), "qr-pay-1");
+        List<Call> calls = gateway.snapshot();
+        assertEquals(2, calls.size());
+        assertEquals("POST", calls.get(0).method());
+        assertEquals("/api/portal/v1/wallet/me/qr/pay/price", calls.get(0).path());
+        assertNull(calls.get(0).headers().get("Idempotency-Key"), "pricing takes no key");
+        assertEquals(map("payload", "LNX1|MERCHANT_DYNAMIC|TRY|sig", "sourceWalletAccountId", ACCOUNT),
+                Json.parseObject(calls.get(0).body()));
+        assertEquals("/api/portal/v1/wallet/me/qr/pay", calls.get(1).path());
+        assertEquals("qr-pay-1", calls.get(1).headers().get("Idempotency-Key"));
+        assertEquals("q-1", Json.parseObject(calls.get(1).body()).get("priceQuoteId"));
     }
 
     @Test

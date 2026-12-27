@@ -133,13 +133,20 @@ public final class WalletPortalRoutes {
                 "challengeId", UUID,
                 "code", WalletFieldRule.pattern(ACTION_CODE_PATTERN))));
 
+        // Instant discount offer for a merchant DYNAMIC QR (a printed static QR is refused); the quoteId goes to payQr
+        // as priceQuoteId.
+        routes.put("priceQrPay", post("/me/qr/pay/price").withRequired("payload", "sourceWalletAccountId"));
+        checks.put("priceQrPay", WalletRouteChecks.rules(Map.of(
+                "payload", WalletFieldRule.text(2048),
+                "sourceWalletAccountId", UUID)));
         // Pay a scanned QR (amount only for a static QR; a dynamic QR carries its own)
         routes.put("payQr", post("/me/qr/pay").keyed().withRequired("payload", "sourceWalletAccountId")
-                .withOptional("amount", "locale"));
+                .withOptional("amount", "locale", "priceQuoteId"));
         checks.put("payQr", WalletRouteChecks.rules(Map.of(
                 "payload", WalletFieldRule.text(2048),
                 "sourceWalletAccountId", UUID,
-                "locale", WalletFieldRule.text(8))));
+                "locale", WalletFieldRule.text(8),
+                "priceQuoteId", WalletFieldRule.text(128))));
         routes.put("completeQrPay", post("/me/qr/pay/:qrId/complete").keyed()
                 .withRequired("operationId", "integrityHash", "nonce").withOptional("otpCode", "trustedActionToken"));
         checks.put("completeQrPay", WalletRouteChecks.rules(Map.of(

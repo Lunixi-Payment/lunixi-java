@@ -5,8 +5,9 @@ import java.util.Map;
 import com.lunixi.sdk.http.Envelope;
 
 /**
- * Coupons: redeem, the end user's coupons, campaign coupon codes and redemptions. Reached as
- * {@code client.wallet().coupons()}.
+ * Coupons: redeem, "get the code", the end user's coupons, campaign coupon codes, redemptions and partner coupons.
+ * Reached as {@code client.wallet().coupons()}. Coupon and campaign reads carry {@code redemptionChannel}
+ * ({@link WalletValues.CouponRedemptionChannel}) and {@code partnerName}.
  */
 public final class WalletCoupons {
 
@@ -26,6 +27,24 @@ public final class WalletCoupons {
      */
     public Map<String, Object> redeem(Map<String, ?> request, String idempotencyKey) {
         return Envelope.data(invoker.call("redeemCoupon", Map.of(), null, request, idempotencyKey));
+    }
+
+    /**
+     * "Get the code" for an end user ({@code POST /wallet/campaigns/:campaignId/claim-code}, permission
+     * {@code wallet:reward:event}; no {@code Idempotency-Key}). The same {@code requestRef} returns the same code; when
+     * no code is left the gateway answers 409 {@code WALLET_COUPON_OUT_OF_STOCK}. A claim sends
+     * {@code wallet.coupon.claimed} (without the code itself).
+     *
+     * @param campaignId the coupon campaign id
+     * @param request {@code programId}, {@code endUserId}; optional {@code requestRef} (at most 128 printable ASCII,
+     *     no spaces), {@code language} (at most 16)
+     * @return {@code coupon} ({@code code}, {@code campaignId}, {@code title}, {@code description}, {@code imageUrl},
+     *     {@code validUntil}, {@code redemptionChannel}, {@code partnerName}) or null, and {@code alreadyClaimed}
+     *     ({@code data})
+     */
+    public Map<String, Object> claimCode(String campaignId, Map<String, ?> request) {
+        return Envelope.data(invoker.call("claimCouponCode",
+                WalletInvoker.path("campaignId", campaignId), null, request, null));
     }
 
     /**
@@ -108,7 +127,8 @@ public final class WalletCoupons {
     /**
      * Coupon redemptions ({@code GET /wallet/coupon-redemptions}).
      *
-     * @param filters {@code campaignId}, {@code endUserId}, {@code status}, {@code limit}
+     * @param filters {@code campaignId}, {@code endUserId}, {@code status}, {@code limit}, {@code channel}
+     *     ({@code APP}, {@code QR}, {@code API}, {@code PANEL}, {@code PAYMENT}, {@code PARTNER})
      * @return the page
      */
     public WalletPage listRedemptions(Map<String, ?> filters) {
@@ -118,5 +138,32 @@ public final class WalletCoupons {
     /** @return the first page without filters */
     public WalletPage listRedemptions() {
         return listRedemptions(Map.of());
+    }
+
+    /**
+     * Checks a partner coupon ({@code POST /wallet/coupons/partner/verify}; a partner key, permission
+     * {@code wallet:coupon:partner}; no {@code Idempotency-Key}).
+     *
+     * @param request {@code programId}, {@code couponCode} (4-40 of {@code [A-Za-z0-9 -]}; spaces and dashes are
+     *     dropped)
+     * @return {@code coupon} ({@code couponCode}, {@code campaignId}, {@code campaignName}, {@code partnerName},
+     *     {@code status} ({@link WalletValues.PartnerCouponStatus}), {@code validUntil}, {@code claimedAt},
+     *     {@code redemptionId}, {@code redeemedAt}, {@code partnerReference}) or null ({@code data})
+     */
+    public Map<String, Object> verifyPartner(Map<String, ?> request) {
+        return Envelope.data(invoker.call("verifyPartnerCoupon", Map.of(), null, request, null));
+    }
+
+    /**
+     * Redeems a partner coupon ({@code POST /wallet/coupons/partner/redeem}; a partner key, permission
+     * {@code wallet:coupon:partner}). Sent again with the same {@code partnerReference} it returns the same
+     * redemption with {@code replayed: true}; with another reference 409 {@code WALLET_COUPON_ALREADY_REDEEMED}.
+     *
+     * @param request {@code programId}, {@code couponCode}; optional {@code partnerReference} (at most 128)
+     * @param idempotencyKey required
+     * @return {@code coupon} (as {@link #verifyPartner}) and {@code replayed} ({@code data})
+     */
+    public Map<String, Object> redeemPartner(Map<String, ?> request, String idempotencyKey) {
+        return Envelope.data(invoker.call("redeemPartnerCoupon", Map.of(), null, request, idempotencyKey));
     }
 }

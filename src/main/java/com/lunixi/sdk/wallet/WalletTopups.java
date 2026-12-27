@@ -19,7 +19,9 @@ public final class WalletTopups {
      * ({@code wallet.topup.completed}).
      *
      * @param request        {@code creditWalletAccountId}, {@code amount}, {@code currency}; optional
-     *                       {@code fundingMerchantId}, the saved-card tokens and {@code returnUrl}
+     *                       {@code fundingMerchantId}, the saved-card tokens, {@code returnUrl} and
+     *                       {@code paymentMethods} ({@link WalletValues.TopupFormMethod}, at most 16: narrows the
+     *                       program's top-up form setting only; a method it does not offer is a 400)
      * @param idempotencyKey required
      * @return the top-up ({@code data})
      */

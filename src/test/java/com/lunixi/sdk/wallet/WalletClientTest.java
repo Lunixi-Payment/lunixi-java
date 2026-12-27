@@ -67,8 +67,8 @@ class WalletClientTest {
     }
 
     @Test
-    void routeTableHasTheHundredFiftyOneRoutes() {
-        assertEquals(151, WalletRoutes.ROUTES.size());
+    void routeTableHasTheHundredFiftyNineRoutes() {
+        assertEquals(159, WalletRoutes.ROUTES.size());
         Route complete = WalletRoutes.route("completeW2W");
         assertEquals("POST", complete.method());
         assertEquals("/api/v1/wallet/transfers/w2w/:operationId/complete", complete.path());
@@ -380,5 +380,134 @@ class WalletClientTest {
         Map<String, Object> details = (Map<String, Object>) error.response().get("details");
         assertEquals("310", details.get("shortfallMinor"));
         assertEquals(WalletValues.BULK_INSUFFICIENT_FUNDS_DETAIL_FIELDS, List.copyOf(details.keySet()));
+    }
+
+    static List<Map<String, Object>> basket() {
+        return List.of(map("id", "line-1", "name", "Coffee", "price", "4500", "category1", "Drinks",
+                "itemType", "PHYSICAL"));
+    }
+
+    static Map<String, Object> buyer() {
+        return map("id", "c-1", "name", "Ada", "surname", "Lovelace", "email", "ada@example.com",
+                "ip", "203.0.113.7");
+    }
+
+    static Map<String, Object> billingAddress() {
+        return map("contactName", "Ada Lovelace", "city", "Istanbul", "country", "Turkey", "address", "Street 1");
+    }
+
+    @Test
+    void priceBasketIsUnkeyedAndThePaymentCarriesTheQuote() {
+        assertThrows(ConfigurationException.class, () -> wallet.payments().priceBasket(map("amount", "4500",
+                "currency", "TRY")));
+        assertThrows(ConfigurationException.class, () -> wallet.payments().priceBasket(map("amount", "4500",
+                "currency", "TRY", "basketItems", basket(), "businessAccountId", "b1")));
+        assertNothingSent();
+        transport.enqueue(200, "{\"status\":\"success\",\"code\":\"SUCCESS\",\"data\":{\"quoteId\":\"q-1\","
+                + "\"currency\":\"TRY\",\"amount\":\"4500\",\"discountTotal\":\"500\",\"payableAmount\":\"4000\","
+                + "\"expiresAt\":\"2026-12-27T10:02:00Z\",\"discounts\":[]}}");
+        transport.enqueue(201, OK);
+        Map<String, Object> quote = wallet.payments().priceBasket(map("amount", "4500", "currency", "TRY",
+                "basketItems", basket(), "paymentCode", "123456"));
+        wallet.payments().request(map("amount", "4500", "currency", "TRY", "paymentPurpose", "ORDER",
+                "basketItems", basket(), "buyerWalletNo", "5810763412", "priceQuoteId", quote.get("quoteId")), KEY);
+        List<RecordingTransport.Call> calls = transport.apiCalls();
+        assertEquals("POST", calls.get(0).method);
+        assertEquals(BASE + "/baskets/price", calls.get(0).url);
+        assertNull(calls.get(0).headers.get("Idempotency-Key"), "pricing takes no key");
+        assertEquals(map("amount", "4500", "currency", "TRY", "basketItems", basket(), "paymentCode", "123456"),
+                body(calls.get(0)));
+        assertEquals(BASE + "/payments/buy", calls.get(1).url);
+        assertEquals(KEY, calls.get(1).headers.get("Idempotency-Key"));
+        assertEquals("q-1", body(calls.get(1)).get("priceQuoteId"));
+        assertEquals("WALLET_PRICE_QUOTE_MISMATCH", WalletValues.PriceQuoteErrorCode.MISMATCH);
+    }
+
+    @Test
+    void fundingCardSetupReadListAndDelete() {
+        Map<String, Object> setup = map("buyer", buyer(), "billingAddress", billingAddress(),
+                "returnUrl", "https://shop.example/cards/done");
+        assertThrows(ConfigurationException.class, () -> wallet.endUsers().startFundingCardSetup("u1", setup, null));
+        assertThrows(ConfigurationException.class, () -> wallet.endUsers().startFundingCardSetup("u1",
+                map("buyer", buyer()), "fc-setup-1"));
+        assertNothingSent();
+        transport.enqueue(201, "{\"status\":\"success\",\"code\":\"SUCCESS\",\"data\":{\"setupId\":\"s1\","
+                + "\"status\":\"PENDING\",\"url\":\"https://pay.example/s1\"}}");
+        transport.enqueue(200, OK);
+        transport.enqueue(200, "{\"status\":\"success\",\"code\":\"SUCCESS\",\"data\":{\"items\":[],"
+                + "\"cardStorageEnabled\":true}}");
+        transport.enqueue(200, "{\"status\":\"success\",\"code\":\"SUCCESS\",\"data\":{\"deleted\":true}}");
+        Map<String, Object> started = wallet.endUsers().startFundingCardSetup("u1", setup, "fc-setup-1");
+        wallet.endUsers().getFundingCardSetup("u1", "s1");
+        Map<String, Object> cards = wallet.endUsers().listFundingCards("u1");
+        Map<String, Object> deleted = wallet.endUsers().deleteFundingCard("u1", "card-1");
+        List<RecordingTransport.Call> calls = transport.apiCalls();
+        assertEquals(WalletValues.FundingCardSetupStatus.PENDING, started.get("status"));
+        assertEquals("POST", calls.get(0).method);
+        assertEquals(BASE + "/end-users/u1/funding-cards/setup", calls.get(0).url);
+        assertEquals("fc-setup-1", calls.get(0).headers.get("Idempotency-Key"));
+        assertEquals(setup, body(calls.get(0)));
+        assertEquals("GET", calls.get(1).method);
+        assertEquals(BASE + "/end-users/u1/funding-cards/setups/s1", calls.get(1).url);
+        assertEquals(BASE + "/end-users/u1/funding-cards", calls.get(2).url);
+        assertEquals(true, cards.get("cardStorageEnabled"));
+        assertEquals("DELETE", calls.get(3).method);
+        assertEquals(BASE + "/end-users/u1/funding-cards/card-1", calls.get(3).url);
+        assertNull(calls.get(3).headers.get("Idempotency-Key"), "delete takes no key");
+        assertEquals(true, deleted.get("deleted"));
+    }
+
+    @Test
+    void claimCodeAndPartnerCoupons() {
+        assertThrows(ConfigurationException.class, () -> wallet.coupons().redeemPartner(map("programId", "p1",
+                "couponCode", "AB12CD34"), null));
+        assertThrows(ConfigurationException.class, () -> wallet.coupons().verifyPartner(map("programId", "p1")));
+        assertNothingSent();
+        for (int i = 0; i < 4; i++) {
+            transport.enqueue(200, OK);
+        }
+        wallet.coupons().claimCode("camp-1", map("programId", "p1", "endUserId", "u1", "requestRef", "claim-1"));
+        wallet.coupons().verifyPartner(map("programId", "p1", "couponCode", "AB12-CD34"));
+        wallet.coupons().redeemPartner(map("programId", "p1", "couponCode", "AB12-CD34", "partnerReference",
+                "pos-1"), "partner-redeem-1");
+        wallet.coupons().listRedemptions(map("channel", "PARTNER"));
+        List<RecordingTransport.Call> calls = transport.apiCalls();
+        assertEquals(BASE + "/campaigns/camp-1/claim-code", calls.get(0).url);
+        assertNull(calls.get(0).headers.get("Idempotency-Key"), "claim takes no key");
+        assertEquals(map("programId", "p1", "endUserId", "u1", "requestRef", "claim-1"), body(calls.get(0)));
+        assertEquals(BASE + "/coupons/partner/verify", calls.get(1).url);
+        assertNull(calls.get(1).headers.get("Idempotency-Key"), "verify takes no key");
+        assertEquals(BASE + "/coupons/partner/redeem", calls.get(2).url);
+        assertEquals("partner-redeem-1", calls.get(2).headers.get("Idempotency-Key"));
+        assertEquals("pos-1", body(calls.get(2)).get("partnerReference"));
+        assertTrue(calls.get(3).url.contains("channel=PARTNER"), calls.get(3).url);
+        assertEquals(List.of("VALID", "REDEEMED", "EXPIRED", "INACTIVE", "NOT_CLAIMED"),
+                WalletValues.PartnerCouponStatus.ALL);
+    }
+
+    @Test
+    void topupPaymentMethodsAndCampaignApplyModeScopeAndPartnerChannel() {
+        for (int i = 0; i < 3; i++) {
+            transport.enqueue(201, OK);
+        }
+        wallet.topups().startCard(map("creditWalletAccountId", "a1", "amount", "10000", "currency", "TRY",
+                "buyer", buyer(), "billingAddress", billingAddress(), "paymentMethods",
+                List.of(WalletValues.TopupFormMethod.CARD, WalletValues.TopupFormMethod.BANK_TRANSFER)), KEY);
+        wallet.campaigns().create(map("programId", "p1", "name", "Instant", "asset", "TRY",
+                "calculatorType", WalletValues.CampaignCalculatorType.NTH_ITEM_DISCOUNT,
+                "applyMode", WalletValues.CampaignApplyMode.INSTANT,
+                "rewardSpendScope", map("categories", List.of("coffee"))));
+        wallet.campaigns().create(map("programId", "p1", "name", "Partner", "asset", "TRY", "kind", "COUPON",
+                "redemptionChannel", WalletValues.CouponRedemptionChannel.PARTNER, "partnerName", "Partner Shop"));
+        List<RecordingTransport.Call> calls = transport.apiCalls();
+        assertEquals(List.of("CARD", "BANK_TRANSFER"), body(calls.get(0)).get("paymentMethods"));
+        Map<String, Object> instant = body(calls.get(1));
+        assertEquals("nth_item_discount", instant.get("calculatorType"));
+        assertEquals("INSTANT", instant.get("applyMode"));
+        assertEquals(map("categories", List.of("coffee")), instant.get("rewardSpendScope"));
+        Map<String, Object> partner = body(calls.get(2));
+        assertEquals("PARTNER", partner.get("redemptionChannel"));
+        assertEquals("Partner Shop", partner.get("partnerName"));
+        assertEquals(9, WalletValues.CampaignCalculatorType.ALL.size());
     }
 }

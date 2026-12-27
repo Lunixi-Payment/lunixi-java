@@ -132,7 +132,12 @@ public final class WalletEndUsers {
                 idempotencyKey));
     }
 
-    /** @return the balances of the end user's accounts ({@code GET …/balances}) */
+    /**
+     * @return the balances of the end user's accounts ({@code GET …/balances}); each balance row carries
+     *         {@code rewardScopes} ({@code [{amountMinor, categories[], merchantIds[], storeCodes[],
+     *         earliestExpiresAt}]}, included in {@code rewardSpendableMinor}; empty: the reward is spendable on any
+     *         payment)
+     */
     public Map<String, Object> getBalances(String endUserId) {
         return Envelope.data(invoker.call("getBalances", WalletInvoker.path("endUserId", endUserId)));
     }
@@ -186,5 +191,66 @@ public final class WalletEndUsers {
     public Map<String, Object> createWallet(String endUserId, Map<String, ?> request, String idempotencyKey) {
         return Envelope.data(invoker.call("createWallet", WalletInvoker.path("endUserId", endUserId), null, request,
                 idempotencyKey));
+    }
+
+    /**
+     * Starts saving a funding card for the end user ({@code POST …/funding-cards/setup}, permission
+     * {@code wallet:enduser:manage}). Send the customer to {@code url} (valid 30 minutes); the result comes as
+     * {@code wallet.funding_card.added} ({@code programId}, {@code endUserId}, {@code externalCustomerId},
+     * {@code setupId}, {@code cardId}, {@code card}, {@code alreadySaved}, {@code occurredAt}) or
+     * {@code wallet.funding_card.failed} ({@code reason}, {@link WalletValues.FundingCardFailureReason}). Same buyer /
+     * billing rule as the card top-up (a missing field is 400 {@code payment.order.field_required}).
+     *
+     * @param endUserId      the end user id
+     * @param request        {@code buyer}, {@code billingAddress}; optional {@code returnUrl} (https only, at most
+     *                       2048, no fragment), {@code shippingAddress}
+     * @param idempotencyKey required
+     * @return {@code setupId}, {@code endUserId}, {@code status} ({@link WalletValues.FundingCardSetupStatus}),
+     *         {@code url}, {@code expiresAt}, {@code cardId}, {@code card}, {@code alreadySaved},
+     *         {@code failureReason}, {@code createdAt}, {@code completedAt} ({@code data})
+     */
+    public Map<String, Object> startFundingCardSetup(String endUserId, Map<String, ?> request,
+                                                     String idempotencyKey) {
+        return Envelope.data(invoker.call("startFundingCardSetup", WalletInvoker.path("endUserId", endUserId), null,
+                request, idempotencyKey));
+    }
+
+    /**
+     * A funding card setup ({@code GET …/funding-cards/setups/{setupId}}, permission {@code wallet:enduser:read}).
+     *
+     * @param endUserId the end user id
+     * @param setupId   the setup id from {@link #startFundingCardSetup}
+     * @return the setup, as {@link #startFundingCardSetup} returns it ({@code data})
+     */
+    public Map<String, Object> getFundingCardSetup(String endUserId, String setupId) {
+        Map<String, String> path = WalletInvoker.path("endUserId", endUserId);
+        path.put("setupId", setupId);
+        return Envelope.data(invoker.call("getFundingCardSetup", path));
+    }
+
+    /**
+     * The end user's saved funding cards ({@code GET …/funding-cards}, permission {@code wallet:enduser:read}).
+     *
+     * @param endUserId the end user id
+     * @return {@code items} ({@code id}, {@code name}, {@code maskedNumber}, {@code lastFour}, {@code expireMonth},
+     *         {@code expireYear}, {@code brand}, {@code bankName}, {@code createdAt}) and {@code cardStorageEnabled}
+     *         ({@code data})
+     */
+    public Map<String, Object> listFundingCards(String endUserId) {
+        return Envelope.data(invoker.call("listFundingCards", WalletInvoker.path("endUserId", endUserId)));
+    }
+
+    /**
+     * Deletes a saved funding card ({@code DELETE …/funding-cards/{cardId}}, permission
+     * {@code wallet:enduser:manage}).
+     *
+     * @param endUserId the end user id
+     * @param cardId    the card id from {@link #listFundingCards}
+     * @return {@code {deleted: true}} ({@code data})
+     */
+    public Map<String, Object> deleteFundingCard(String endUserId, String cardId) {
+        Map<String, String> path = WalletInvoker.path("endUserId", endUserId);
+        path.put("cardId", cardId);
+        return Envelope.data(invoker.call("deleteFundingCard", path));
     }
 }

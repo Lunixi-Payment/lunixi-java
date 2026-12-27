@@ -635,4 +635,126 @@ public final class WalletValues {
             return VALIDATION.equals(code) && message != null && REQUOTE_MESSAGE.matcher(message).find();
         }
     }
+
+    /**
+     * {@code calculatorType} of a campaign. {@code nth_item_discount} {@code {nth 2..100, bps 1..10000, repeat?, pick?
+     * CHEAPEST|MOST_EXPENSIVE, capMinor?}}, {@code fixed_price} {@code {priceMinor, quantity 1..100, repeat?,
+     * capMinor?}}, {@code bundle} {@code {trigger, reward, rewardPriceMinor, maxPerBasket 1..100, capMinor?}} (the
+     * basket calculators; bundle with CASHBACK only).
+     */
+    public static final class CampaignCalculatorType {
+        public static final String FIXED_AMOUNT = "fixed_amount";
+        public static final String PERCENTAGE = "percentage";
+        public static final String TIERED = "tiered";
+        public static final String MULTIPLIER = "multiplier";
+        public static final String FEE_BASED = "fee_based";
+        public static final String PROGRESSIVE = "progressive";
+        public static final String NTH_ITEM_DISCOUNT = "nth_item_discount";
+        public static final String FIXED_PRICE = "fixed_price";
+        public static final String BUNDLE = "bundle";
+        public static final List<String> ALL = List.of(FIXED_AMOUNT, PERCENTAGE, TIERED, MULTIPLIER, FEE_BASED,
+                PROGRESSIVE, NTH_ITEM_DISCOUNT, FIXED_PRICE, BUNDLE);
+
+        private CampaignCalculatorType() {
+        }
+    }
+
+    /**
+     * {@code applyMode} of a campaign: {@code CASHBACK} (default, after the payment) or {@code INSTANT} (at the till
+     * before the payment: {@code payments().priceBasket} gives the {@code priceQuoteId}; cash CASHBACK campaigns with
+     * an amount / basket calculator and wallet payments only).
+     */
+    public static final class CampaignApplyMode {
+        public static final String CASHBACK = "CASHBACK";
+        public static final String INSTANT = "INSTANT";
+        public static final List<String> ALL = List.of(CASHBACK, INSTANT);
+
+        private CampaignApplyMode() {
+        }
+    }
+
+    /**
+     * {@code redemptionChannel} of a COUPON campaign, fixed at creation: {@code WALLET} (default) or {@code PARTNER}
+     * ({@code partnerName}, at most 80, required; the partner redeems with its own key).
+     */
+    public static final class CouponRedemptionChannel {
+        public static final String WALLET = "WALLET";
+        public static final String PARTNER = "PARTNER";
+        public static final List<String> ALL = List.of(WALLET, PARTNER);
+
+        private CouponRedemptionChannel() {
+        }
+    }
+
+    /** {@code coupon.status} of the partner coupon verify / redeem answers. */
+    public static final class PartnerCouponStatus {
+        public static final String VALID = "VALID";
+        public static final String REDEEMED = "REDEEMED";
+        public static final String EXPIRED = "EXPIRED";
+        public static final String INACTIVE = "INACTIVE";
+        public static final String NOT_CLAIMED = "NOT_CLAIMED";
+        public static final List<String> ALL = List.of(VALID, REDEEMED, EXPIRED, INACTIVE, NOT_CLAIMED);
+
+        private PartnerCouponStatus() {
+        }
+    }
+
+    /** {@code status} of a funding card setup. */
+    public static final class FundingCardSetupStatus {
+        public static final String PENDING = "PENDING";
+        public static final String COMPLETED = "COMPLETED";
+        public static final String FAILED = "FAILED";
+        public static final List<String> ALL = List.of(PENDING, COMPLETED, FAILED);
+
+        private FundingCardSetupStatus() {
+        }
+    }
+
+    /** {@code failureReason} of a FAILED funding card setup ({@code reason} of {@code wallet.funding_card.failed}). */
+    public static final class FundingCardFailureReason {
+        public static final String CARD_VERIFICATION_FAILED = "CARD_VERIFICATION_FAILED";
+        public static final String EXPIRED = "EXPIRED";
+        public static final String CARD_NOT_SAVED = "CARD_NOT_SAVED";
+        public static final String CARD_STORAGE_DISABLED = "CARD_STORAGE_DISABLED";
+        public static final List<String> ALL = List.of(CARD_VERIFICATION_FAILED, EXPIRED, CARD_NOT_SAVED,
+                CARD_STORAGE_DISABLED);
+
+        private FundingCardFailureReason() {
+        }
+    }
+
+    /**
+     * {@code paymentMethods} of a card top-up (at most 16): narrows the program's top-up form setting only; a method
+     * the program does not offer is a 400.
+     */
+    public static final class TopupFormMethod {
+        public static final String CARD = "CARD";
+        public static final String BANK_TRANSFER = "BANK_TRANSFER";
+        public static final String OPEN_BANKING = "OPEN_BANKING";
+        public static final String SHOPPING_LOAN = "SHOPPING_LOAN";
+        public static final List<String> ALL = List.of(CARD, BANK_TRANSFER, OPEN_BANKING, SHOPPING_LOAN);
+
+        private TopupFormMethod() {
+        }
+    }
+
+    /**
+     * Errors of a payment sent with {@code priceQuoteId}: the quote must be paid by the same customer, terminal, basket
+     * and amount, within 2 minutes, once. Price the basket again on any of them.
+     */
+    public static final class PriceQuoteErrorCode {
+        /** 422: the quote is not readable or not for this payment. */
+        public static final String INVALID = "WALLET_PRICE_QUOTE_INVALID";
+        /** 410: the quote is older than 2 minutes. */
+        public static final String EXPIRED = "WALLET_PRICE_QUOTE_EXPIRED";
+        /** 409: the quote was already used by another payment. */
+        public static final String USED = "WALLET_PRICE_QUOTE_USED";
+        /** 409: the customer, terminal, basket or amount differs from the priced one. */
+        public static final String MISMATCH = "WALLET_PRICE_QUOTE_MISMATCH";
+        /** 404: no such quote. */
+        public static final String NOT_FOUND = "WALLET_PRICE_QUOTE_NOT_FOUND";
+
+        private PriceQuoteErrorCode() {
+        }
+    }
 }

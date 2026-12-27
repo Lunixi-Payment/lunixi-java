@@ -274,7 +274,23 @@ public final class WalletPortalClient {
 
     // ── QR payment ─────────────────────────────────────────────────────────
 
-    /** Pays a scanned QR ({@code payload}, {@code sourceWalletAccountId}; {@code amount} only for a static QR). */
+    /**
+     * Instant discount offer for a scanned merchant DYNAMIC QR ({@code POST /me/qr/pay/price}; a printed static QR is
+     * refused). Same answer as the merchant's basket pricing: {@code quoteId}, {@code currency}, {@code amount},
+     * {@code discountTotal}, {@code payableAmount}, {@code expiresAt}, {@code discounts}. Pass {@code quoteId} to
+     * {@link #payQr} as {@code priceQuoteId}.
+     *
+     * @param request {@code payload} (at most 2048), {@code sourceWalletAccountId} (uuid)
+     * @return the offer ({@code data})
+     */
+    public Map<String, Object> priceQrPay(Map<String, ?> request) {
+        return Envelope.data(send("priceQrPay", Map.of(), null, request, null));
+    }
+
+    /**
+     * Pays a scanned QR ({@code payload}, {@code sourceWalletAccountId}; {@code amount} only for a static QR;
+     * optional {@code locale}, {@code priceQuoteId} from {@link #priceQrPay}, at most 128).
+     */
     public Map<String, Object> payQr(Map<String, ?> request, String idempotencyKey) {
         return Envelope.data(send("payQr", Map.of(), null, request, idempotencyKey));
     }

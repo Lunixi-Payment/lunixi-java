@@ -127,6 +127,13 @@ public final class WalletRoutes {
                 .withOptional("externalCustomerId", "programId", "reason", "effectiveAt", "expectedCurrentLevel"));
         routes.put("getLimits", get("/end-users/:endUserId/limits").withQuery("operationType", "currency"));
         routes.put("createWallet", post("/end-users/:endUserId/wallets").keyed().withOptional("name", "currencies"));
+        // Saved funding cards of the end user (read wallet:enduser:read, add / delete wallet:enduser:manage). The
+        // setup takes the card top-up's buyer / billing rule; the result comes as wallet.funding_card.added / .failed.
+        routes.put("startFundingCardSetup", post("/end-users/:endUserId/funding-cards/setup").keyed()
+                .withRequired("buyer", "billingAddress").withOptional("returnUrl", "shippingAddress"));
+        routes.put("getFundingCardSetup", get("/end-users/:endUserId/funding-cards/setups/:setupId"));
+        routes.put("listFundingCards", get("/end-users/:endUserId/funding-cards"));
+        routes.put("deleteFundingCard", route("DELETE", "/end-users/:endUserId/funding-cards/:cardId"));
 
         routes.put("createWalletAccount", post("/wallets/:walletId/accounts").keyed().withRequired("currency"));
         routes.put("lookupWallet", post("/wallets/lookup").withOptional("programId", "phone", "walletNo"));
@@ -193,7 +200,7 @@ public final class WalletRoutes {
         routes.put("startCardTopup", post("/topups/card").keyed()
                 .withRequired("creditWalletAccountId", "amount", "currency", "buyer", "billingAddress")
                 .withOptional("fundingMerchantId", "savedCardUserKey", "savedCardToken", "savedConsumerToken",
-                        "savedPublicCardStorageToken", "returnUrl", "shippingAddress"));
+                        "savedPublicCardStorageToken", "returnUrl", "shippingAddress", "paymentMethods"));
         routes.put("getTopup", get("/topups/:operationId"));
         // The gateway DTO marks approverPrincipal optional, but the wallet service refuses the refund without it.
         routes.put("refundTopup", post("/topups/:operationId/refund")
@@ -204,21 +211,27 @@ public final class WalletRoutes {
         routes.put("requestPayment", post("/payments/buy").keyed()
                 .withRequired("amount", "currency", "paymentPurpose", "basketItems")
                 .withOptional("buyerWalletNo", "buyerPhone", "orderRef", "cashierRef", "otpDestination",
-                        "otpChannel", "locale", "orderDescription", "couponCode", "pointsToUse"));
+                        "otpChannel", "locale", "orderDescription", "couponCode", "pointsToUse", "priceQuoteId"));
         // Platform payment (wallet:payment:platform): no cashierRef, no businessAccountId.
         routes.put("requestPlatformPayment", post("/payments/platform/buy").keyed()
                 .withRequired("amount", "currency", "paymentPurpose", "basketItems", "businessExternalCustomerId")
                 .withOptional("buyerWalletNo", "buyerPhone", "buyerExternalCustomerId", "orderRef", "otpDestination",
-                        "otpChannel", "locale", "orderDescription", "couponCode", "pointsToUse"));
+                        "otpChannel", "locale", "orderDescription", "couponCode", "pointsToUse", "priceQuoteId"));
         // Coupon / points preview at payment: reserves nothing; fees and tax are not part of it.
         routes.put("quotePaymentDiscount", post("/payments/quote").withRequired("amount", "currency")
                 .withOptional("buyerWalletNo", "buyerPhone", "couponCode", "pointsToUse"));
+        // Instant discount at the till before payment (applyMode INSTANT): the same basket check as a payment, no
+        // businessAccountId; the answer's quoteId (2 minutes, single use, null without a campaign) goes to the payment
+        // as priceQuoteId.
+        routes.put("priceBasket", post("/baskets/price").withRequired("amount", "currency", "basketItems")
+                .withOptional("buyerWalletNo", "buyerPhone", "paymentCode", "orderDescription"));
         routes.put("approvePayment", post("/payments/:operationId/approve").keyed()
                 .withRequired("buyerEndUserId", "integrityHash", "nonce").withOptional("otpCode",
                         "trustedActionToken"));
         // No pointsToUse: the customer attaches points to the payment code in the app (400 WALLET_POINTS_NOT_ACCEPTED).
         routes.put("collectByCode", post("/collect").keyed().withRequired("code", "amount", "currency", "basketItems")
-                .withOptional("orderRef", "paymentPurpose", "locale", "orderDescription", "couponCode"));
+                .withOptional("orderRef", "paymentPurpose", "locale", "orderDescription", "couponCode",
+                        "priceQuoteId"));
         routes.put("getPayment", get("/payments/:operationId"));
         routes.put("refundPayment", post("/payments/:operationId/refund").keyed()
                 .withOptional("amount", "currency", "orderRef", "reason", "items"));
@@ -331,6 +344,10 @@ public final class WalletRoutes {
                 .keyed()
                 .withRequired("programId", "endUserId")
                 .withOptional("couponCode", "qrPayload", "channel", "requestRef"));
+        // "Get the code" (wallet:reward:event): the same requestRef returns the same code; none left is 409.
+        routes.put("claimCouponCode", post("/campaigns/:campaignId/claim-code")
+                .withRequired("programId", "endUserId")
+                .withOptional("requestRef", "language"));
         routes.put("listEndUserCoupons", get("/end-users/:endUserId/coupons").withQuery("programId", "language"));
         routes.put("createCouponCode", post("/campaigns/:campaignId/coupon-codes")
                 .withRequired("code")
@@ -344,7 +361,11 @@ public final class WalletRoutes {
         routes.put("setCouponCodeStatus", post("/coupon-codes/:couponCodeId/status").withRequired("status"));
         routes.put("getCouponCodeQr", get("/coupon-codes/:couponCodeId/qr"));
         routes.put("listCouponRedemptions", get("/coupon-redemptions")
-                .withQuery("campaignId", "endUserId", "status", "limit"));
+                .withQuery("campaignId", "endUserId", "status", "limit", "channel"));
+        // Partner coupons (a partner key, permission wallet:coupon:partner).
+        routes.put("verifyPartnerCoupon", post("/coupons/partner/verify").withRequired("programId", "couponCode"));
+        routes.put("redeemPartnerCoupon", post("/coupons/partner/redeem").keyed()
+                .withRequired("programId", "couponCode").withOptional("partnerReference"));
 
         // Quests.
         routes.put("listEndUserQuests", get("/end-users/:endUserId/quests").withQuery("programId", "language"));
@@ -364,7 +385,7 @@ public final class WalletRoutes {
                 .withRequired("templateKey", "programId", "name", "asset", "rewardQuantity")
                 .withOptional("eventTypeCode", "minAmountMinor", "rewardType", "rewardOptions", "payerType",
                         "payerAccountRef", "totalBudgetMinor", "startsAt", "endsAt", "displayMetadata",
-                        "refereeRewardQuantity", "bonusQuantity", "tierEveryN"));
+                        "refereeRewardQuantity", "bonusQuantity", "tierEveryN", "basketMatch", "rewardBasketMatch"));
         routes.put("listCampaigns", get("/campaigns").withQuery("programId", "kind", "merchantId"));
         routes.put("createCampaign", post("/campaigns")
                 .withRequired("programId", "name", "asset")
@@ -374,13 +395,16 @@ public final class WalletRoutes {
                         "ruleSet", "calculatorType", "calculatorParams", "kind", "rewardForm", "rewardTransferable",
                         "rewardExpiryDays", "rewardConfig", "rewardLimits", "reviewTimeoutHours",
                         "reviewTimeoutAction", "budgetAlertPercent", "paidRewardOnReversal", "rewardType",
-                        "rewardOptions", "variants", "ownerMerchantId"));
+                        "rewardOptions", "variants", "ownerMerchantId", "rewardSpendScope", "applyMode",
+                        "redemptionChannel", "partnerName"));
         routes.put("getCampaign", get("/campaigns/:campaignId"));
         routes.put("copyCampaign", post("/campaigns/:campaignId/copy").withOptional("name", "startsAt", "endsAt"));
         routes.put("createCampaignVersion", post("/campaigns/:campaignId/versions")
-                .withOptional("ruleSet", "calculatorType", "calculatorParams", "rewardConfig"));
+                .withOptional("ruleSet", "calculatorType", "calculatorParams", "rewardConfig", "rewardSpendScope",
+                        "applyMode"));
         routes.put("updateCampaignVersion", route("PATCH", "/campaign-versions/:versionId")
-                .withOptional("ruleSet", "calculatorType", "calculatorParams", "rewardConfig"));
+                .withOptional("ruleSet", "calculatorType", "calculatorParams", "rewardConfig", "rewardSpendScope",
+                        "applyMode"));
         routes.put("submitCampaignVersion", post("/campaign-versions/:versionId/submit"));
         routes.put("setCampaignStatus", post("/campaigns/:campaignId/status").withRequired("targetStatus"));
         routes.put("resumeCampaign", post("/campaigns/:campaignId/resume"));
