@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.18.1 — 2026-12-27
+
+- Build checks: the static analysis exclusion covers the wallet end users facade, which keeps only the shared request handler. No change to the published API or runtime behaviour.
+
 ## 2.18.0 — 2026-12-27
 
 - Wallet funding cards: new `endUsers().startFundingCardSetup(endUserId, request, idempotencyKey)` starts adding a card to the end user's wallet without a charge (`POST /api/v1/wallet/end-users/{endUserId}/funding-cards/setup`, Idempotency-Key required): `buyer` and `billingAddress` required (as for a card top-up), `returnUrl` (https, at most 2048, no fragment; `setupId` and `status` are added to it) and `shippingAddress` optional. Send the customer to `url` (valid 30 minutes). The answer carries `setupId`, `status` (`PENDING`, `COMPLETED`, `FAILED`), `url`, `expiresAt`, `cardId`, `card`, `alreadySaved` (the card was already in the wallet; its existing `cardId` is returned) and `failureReason`. New `endUsers().getFundingCardSetup(endUserId, setupId)` (`GET /api/v1/wallet/end-users/{endUserId}/funding-cards/setups/{setupId}`; the same shape, `url` only while `PENDING`), `endUsers().listFundingCards(endUserId)` (`GET /api/v1/wallet/end-users/{endUserId}/funding-cards`; masked cards only, with `cardStorageEnabled`) and `endUsers().deleteFundingCard(endUserId, cardId)` (`DELETE /api/v1/wallet/end-users/{endUserId}/funding-cards/{cardId}`). The result also comes as the new webhooks `wallet.funding_card.added` and `wallet.funding_card.failed`.
@@ -273,7 +277,6 @@
 - Breaking: public money request/response fields require canonical minor-unit strings; JSON numbers are rejected.
 - Exact signed 64-bit fiat arithmetic and currency-aware decimal text conversion preserve values above JavaScript’s safe-integer limit.
 - See [MIGRATION-1.0.md](MIGRATION-1.0.md) before upgrading.
-
 
 `com.lunixi:lunixi-java-sdk` sürüm geçmişi. · Release history of
 `com.lunixi:lunixi-java-sdk`.
