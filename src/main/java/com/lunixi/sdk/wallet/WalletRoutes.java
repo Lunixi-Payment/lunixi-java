@@ -200,7 +200,8 @@ public final class WalletRoutes {
         routes.put("startCardTopup", post("/topups/card").keyed()
                 .withRequired("creditWalletAccountId", "amount", "currency", "buyer", "billingAddress")
                 .withOptional("fundingMerchantId", "savedCardUserKey", "savedCardToken", "savedConsumerToken",
-                        "savedPublicCardStorageToken", "returnUrl", "shippingAddress", "paymentMethods"));
+                        "savedPublicCardStorageToken", "returnUrl", "shippingAddress", "paymentMethods",
+                        "fundingCardId", "endUserId", "force3D"));
         routes.put("getTopup", get("/topups/:operationId"));
         // The gateway DTO marks approverPrincipal optional, but the wallet service refuses the refund without it.
         routes.put("refundTopup", post("/topups/:operationId/refund")
@@ -441,6 +442,8 @@ public final class WalletRoutes {
 
         // Top-up by open banking / request-to-pay / shopping loan (method); the loan steps follow the operation
         // the method top-up returned.
+        routes.put("getProgramTopupMethods", get("/programs/:programId/topup-methods"));
+        routes.put("listMethodTopupBanks", get("/topups/method/banks").withQuery("programId", "method"));
         routes.put("startMethodTopup", post("/topups/method")
                 .keyed()
                 .withRequired("method", "creditWalletAccountId", "amount", "currency")
@@ -448,9 +451,14 @@ public final class WalletRoutes {
                         "shippingAddress"));
         routes.put("startLoanTopupVerification", post("/topups/:operationId/loan/verification")
                 .withRequired("identityNumber", "birthDate", "phone"));
+        // A new code for the started verification (no body): 429 WALLET_OTP_COOLDOWN within 60 seconds,
+        // 429 WALLET_OTP_RESEND_LIMIT after five codes.
+        routes.put("resendLoanTopupVerification", post("/topups/:operationId/loan/verification/resend"));
         routes.put("getLoanTopupOffers", post("/topups/:operationId/loan/offers")
                 .withRequired("verificationId", "code"));
-        routes.put("startLoanTopupOffer", post("/topups/:operationId/loan/start").keyed().withRequired("offerId"));
+        // consent: {textId, version, acceptedAt} of the loan consent text the customer accepted.
+        routes.put("startLoanTopupOffer", post("/topups/:operationId/loan/start").keyed().withRequired("offerId")
+                .withOptional("consent"));
 
         // Merchant-vouched customer session (permission wallet:customer-session:create). No end-user id, identity
         // id, tenant, channel or shop name in the body (400).
@@ -483,6 +491,7 @@ public final class WalletRoutes {
         checks.put("listTopReferrers", WalletRouteChecks.NONE.withRequiredQuery("programId"));
         checks.put("listEndUserCoupons", WalletRouteChecks.NONE.withRequiredQuery("programId"));
         checks.put("listEndUserQuests", WalletRouteChecks.NONE.withRequiredQuery("programId"));
+        checks.put("listMethodTopupBanks", WalletRouteChecks.NONE.withRequiredQuery("programId", "method"));
         CHECKS = Collections.unmodifiableMap(checks);
     }
 

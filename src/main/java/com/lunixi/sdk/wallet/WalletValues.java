@@ -757,4 +757,37 @@ public final class WalletValues {
         private PriceQuoteErrorCode() {
         }
     }
+
+    /**
+     * Error codes of the shopping-loan top-up steps ({@code loan/verification}, {@code loan/verification/resend},
+     * {@code loan/offers}, {@code loan/start}).
+     */
+    public static final class LoanTopupErrorCode {
+        /** 422: wrong one-time code; {@code details.attemptsRemaining}. */
+        public static final String CODE_INVALID = "WALLET_LOAN_CODE_INVALID";
+        /** 429: too many wrong codes; start a new verification. */
+        public static final String OTP_MAX_ATTEMPTS = "WALLET_OTP_MAX_ATTEMPTS";
+        /** 410: the code expired. */
+        public static final String OTP_EXPIRED = "WALLET_OTP_EXPIRED";
+        /** 404: no verification for this top-up. */
+        public static final String OTP_NOT_FOUND = "WALLET_OTP_NOT_FOUND";
+        /** 429: a new code is not available yet; {@code details.retryAfterSeconds}. */
+        public static final String OTP_COOLDOWN = "WALLET_OTP_COOLDOWN";
+        /** 429: the most codes for this top-up were sent. */
+        public static final String OTP_RESEND_LIMIT = "WALLET_OTP_RESEND_LIMIT";
+        /** 422: the applicant's details were refused; {@code details.field}. */
+        public static final String APPLICANT_INVALID = "WALLET_LOAN_APPLICANT_INVALID";
+        /** 422: no loan offer for this customer. */
+        public static final String NOT_ELIGIBLE = "WALLET_LOAN_NOT_ELIGIBLE";
+        /** 409: the top-up is not at this step. */
+        public static final String OPERATION_STATE_INVALID = "WALLET_OPERATION_STATE_INVALID";
+        /** 503: the payment side is unavailable; retry later. */
+        public static final String PAYMENT_UNAVAILABLE = "WALLET_PAYMENT_UNAVAILABLE";
+        public static final List<String> ALL = List.of(CODE_INVALID, OTP_MAX_ATTEMPTS, OTP_EXPIRED, OTP_NOT_FOUND,
+                OTP_COOLDOWN, OTP_RESEND_LIMIT, APPLICANT_INVALID, NOT_ELIGIBLE, OPERATION_STATE_INVALID,
+                PAYMENT_UNAVAILABLE);
+
+        private LoanTopupErrorCode() {
+        }
+    }
 }

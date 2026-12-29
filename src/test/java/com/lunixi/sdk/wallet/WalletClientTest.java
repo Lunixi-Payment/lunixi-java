@@ -67,8 +67,8 @@ class WalletClientTest {
     }
 
     @Test
-    void routeTableHasTheHundredFiftyNineRoutes() {
-        assertEquals(159, WalletRoutes.ROUTES.size());
+    void routeTableHasTheHundredSixtyTwoRoutes() {
+        assertEquals(162, WalletRoutes.ROUTES.size());
         Route complete = WalletRoutes.route("completeW2W");
         assertEquals("POST", complete.method());
         assertEquals("/api/v1/wallet/transfers/w2w/:operationId/complete", complete.path());
@@ -509,5 +509,39 @@ class WalletClientTest {
         assertEquals("PARTNER", partner.get("redemptionChannel"));
         assertEquals("Partner Shop", partner.get("partnerName"));
         assertEquals(9, WalletValues.CampaignCalculatorType.ALL.size());
+    }
+
+    @Test
+    void topupMethodsBanksLoanResendAndConsentAreSent() {
+        for (int i = 0; i < 5; i++) {
+            transport.enqueue(200, OK);
+        }
+        Map<String, Object> consent = map("textId", "loan-consent-tr", "version", "2026-12-01",
+                "acceptedAt", "2026-12-27T10:15:00Z");
+        wallet.topups().getMethods("p1");
+        wallet.topups().listMethodBanks(map("programId", "p1", "method", "OPEN_BANKING"));
+        wallet.topups().resendLoanVerification("op1");
+        wallet.topups().startLoan("op1", map("offerId", "offer-1", "consent", consent), KEY);
+        wallet.topups().startCard(map("creditWalletAccountId", "a1", "amount", "10000", "currency", "TRY",
+                "buyer", buyer(), "billingAddress", billingAddress(), "fundingCardId", "fc1", "endUserId", "eu1"), KEY);
+        List<RecordingTransport.Call> calls = transport.apiCalls();
+        assertEquals("GET", calls.get(0).method);
+        assertEquals(BASE + "/programs/p1/topup-methods", calls.get(0).url);
+        assertEquals("GET", calls.get(1).method);
+        assertTrue(calls.get(1).url.startsWith(BASE + "/topups/method/banks?"), calls.get(1).url);
+        assertTrue(calls.get(1).url.contains("method=OPEN_BANKING"), calls.get(1).url);
+        assertEquals("POST", calls.get(2).method);
+        assertEquals(BASE + "/topups/op1/loan/verification/resend", calls.get(2).url);
+        assertNull(calls.get(2).headers.get("Idempotency-Key"));
+        assertEquals(map("offerId", "offer-1", "consent", consent), body(calls.get(3)));
+        assertEquals(KEY, calls.get(3).headers.get("Idempotency-Key"));
+        assertEquals("fc1", body(calls.get(4)).get("fundingCardId"));
+        assertEquals("eu1", body(calls.get(4)).get("endUserId"));
+        assertThrows(ConfigurationException.class, () -> wallet.topups().listMethodBanks(map("programId", "p1")));
+        assertEquals(5, transport.apiCalls().size());
+        assertEquals(List.of("WALLET_LOAN_CODE_INVALID", "WALLET_OTP_MAX_ATTEMPTS", "WALLET_OTP_EXPIRED",
+                "WALLET_OTP_NOT_FOUND", "WALLET_OTP_COOLDOWN", "WALLET_OTP_RESEND_LIMIT",
+                "WALLET_LOAN_APPLICANT_INVALID", "WALLET_LOAN_NOT_ELIGIBLE", "WALLET_OPERATION_STATE_INVALID",
+                "WALLET_PAYMENT_UNAVAILABLE"), WalletValues.LoanTopupErrorCode.ALL);
     }
 }
